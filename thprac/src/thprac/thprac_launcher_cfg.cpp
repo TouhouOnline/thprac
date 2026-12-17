@@ -211,7 +211,7 @@ bool LauncherCfgInit(bool noCreate)
     }
 #endif
 
-    if (gCfgJson.Parse((const char*)fileBuffer, fileSize + 1).HasParseError()) {
+    if (gCfgJson.Parse((const char*)fileBuffer, fileSize).HasParseError() || !gCfgJson.IsObject()) {
         gCfgJson.SetObject();
 #ifdef THPRAC_PORTABLE
         if (noCreate) {
@@ -433,6 +433,9 @@ void LauncherSettingSet(const char* name, const std::string valueIn)
 std::unordered_map<KeyDefine, KeyDefine, KeyDefineHashFunction> g_keybind;
 void LauncherSettingGet_KeyBind()
 {
+#ifdef THPRAC_PORTABLE
+    g_keybind.clear();
+#endif
     if (gCfgJson.IsObject() && gCfgJson.HasMember("settings") && gCfgJson["settings"].IsObject()) {
         auto& settingsJson = gCfgJson["settings"];
         if (settingsJson.HasMember("keybind") && settingsJson["keybind"].IsArray())

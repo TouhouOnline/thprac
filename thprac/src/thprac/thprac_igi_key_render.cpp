@@ -67,9 +67,9 @@ void static KeysRect(ImDrawList* p, ImVec2 pos, ImVec2 size, float border_size, 
         if (points_heart_u[0].x == -1) { // not init
             for (int i = 0; i <= n_heart; i++) {
                 float t = -1.57079f + (float)i / n_heart * 3.1415926f;
-                points_heart_u[i] = { 16.0f * powf(sinf(t), 3.0f), 13.0f * cosf(t) - 5.0f * cos(2.0f * t) - 2.0f * cos(3.0f * t) - cosf(4.0f * t) };
+                points_heart_u[i] = { 16.0f * powf(sinf(t), 3.0f), static_cast<float>(13.0f * cosf(t) - 5.0f * cos(2.0f * t) - 2.0f * cos(3.0f * t) - cosf(4.0f * t)) };
                 t = 1.57079f + (float)i / n_heart * 3.1415926f;
-                points_heart_d[i] = { 16.0f * powf(sinf(t), 3.0f), 13.0f * cosf(t) - 5.0f * cos(2.0f * t) - 2.0f * cos(3.0f * t) - cosf(4.0f * t) };
+                points_heart_d[i] = { 16.0f * powf(sinf(t), 3.0f), static_cast<float>(13.0f * cosf(t) - 5.0f * cos(2.0f * t) - 2.0f * cos(3.0f * t) - cosf(4.0f * t)) };
                 points_heart_u[i].x /= 28.0f;
                 points_heart_d[i].x /= 28.0f;
                 points_heart_u[i].y /= -28.0f;

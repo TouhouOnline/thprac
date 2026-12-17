@@ -1,0 +1,345 @@
+{
+  "sources": [
+    "portable/sdl",
+    "thprac_games",
+    "thprac_games_hooks",
+    "thprac_games_SSS",
+    "thprac_gui_components",
+    "thprac_gui_input",
+    "thprac_gui_impl_win32",
+    "thprac_gui_locale",
+    "thprac_utils",
+    "thprac_igi_key_render",
+    "thprac_launcher_cfg",
+    "thprac_launcher_main",
+    "thprac_launcher_tools",
+    "thprac_licence",
+    "thprac_locale_def",
+    "thprac_version"
+  ],
+  "imgui": [
+    "imgui",
+    "imgui_draw",
+    "imgui_freetype",
+    "imgui_tables",
+    "imgui_widgets",
+    "backends/imgui_impl_opengl3"
+  ],
+  "games": {
+    "th13": {
+      "font": "installedWithFallback",
+      "game": {
+        "web/cpp/game/TitleSelectionMenu": "web/cpp/game/TitleSelectionMenu",
+        "web/cpp/game/StageBattle": "web/cpp/game/StageBattle",
+        "web/cpp/game/StageSim": "web/cpp/game/StageSim",
+        "web/cpp/game/StageCommands": "web/cpp/game/StageSim",
+        "web/cpp/game/ItemManager": "web/cpp/game/ItemManager",
+        "web/cpp/game/SpellPresentation": "web/cpp/game/SpellPresentation",
+        "web/cpp/game/PostGameFlow": "web/cpp/game/PostGameFlow",
+        "web/cpp/game/TitleMusicRoomMenu": "web/cpp/game/TitleMusicRoomMenu"
+      },
+      "host": {
+        "web/cpp/sdl/Application": "web/cpp/sdl/ApplicationState",
+        "web/cpp/sdl/ApplicationGame": "web/cpp/sdl/ApplicationState",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {}
+    },
+    "th17": {
+      "font": "installedWithFallback",
+      "game": {
+        "web/cpp/game/TitleFrame": "web/cpp/game/TitleFrame",
+        "web/cpp/game/TitleAnimalMenu": "web/cpp/game/TitleAnimalMenu",
+        "web/cpp/game/TitleSpellPractice": "web/cpp/game/TitleSpellPractice",
+        "web/cpp/game/Replay": "web/cpp/game/Replay",
+        "web/cpp/game/RunGameplay": "web/cpp/game/RunGameplay",
+        "web/cpp/game/PlayerLife": "web/cpp/game/PlayerLife",
+        "web/cpp/game/PlayerLifecycle": "web/cpp/game/PlayerLife",
+        "web/cpp/game/BombController": "web/cpp/game/BombController",
+        "web/cpp/game/EnemyDamage": "web/cpp/game/EnemyDamage",
+        "web/cpp/game/EnemyRuntime": "web/cpp/game/EnemyRuntime",
+        "web/cpp/game/EclInterpreter": "web/cpp/game/EclContext",
+        "web/cpp/game/RoaringSystem": "web/cpp/game/RoaringSystem",
+        "web/cpp/game/ItemSpirits": "web/cpp/game/ItemSpirits",
+        "web/cpp/game/EnemyMovementCommands": "web/cpp/game/EnemyMovementCommands",
+        "web/cpp/game/GameProgression": "web/cpp/game/GameProgression",
+        "web/cpp/game/ItemCollection": "web/cpp/game/ItemCollection",
+        "web/cpp/game/DamageSources": "web/cpp/game/DamageSources",
+        "web/cpp/game/SpellCard": "web/cpp/game/SpellCard",
+        "web/cpp/game/SpellDraw": "web/cpp/game/SpellDraw",
+        "web/cpp/game/GameStart": "web/cpp/game/GameStart",
+        "web/cpp/game/EclThreads": "web/cpp/game/EclThreads"
+      },
+      "host": {
+        "web/cpp/sdl/Application": "web/cpp/sdl/ApplicationState",
+        "web/cpp/sdl/FileStore": "web/cpp/sdl/FileStore",
+        "web/cpp/sdl/ApplicationGame": "web/cpp/sdl/ApplicationState",
+        "web/cpp/sdl/AudioDevice": "web/cpp/sdl/AudioDevice",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {}
+    },
+    "th16": {
+      "font": "installed",
+      "game": {
+        "web/cpp/game/GameSession": "web/cpp/game/GameSession",
+        "web/cpp/game/TitleScene": "web/cpp/game/TitleScene",
+        "web/cpp/game/Ecl": "web/cpp/game/Ecl",
+        "web/cpp/game/Enemy": "web/cpp/game/Enemy",
+        "web/cpp/game/Player": "web/cpp/game/GameSession",
+        "web/cpp/game/Bomb": "web/cpp/game/GameSession",
+        "web/cpp/game/Spellcard": "web/cpp/game/Spellcard",
+        "web/cpp/game/Gui": "web/cpp/game/Gui",
+        "web/cpp/game/GameManager": "web/cpp/game/GameSession",
+        "web/cpp/game/AnmManager": "web/cpp/game/AnmManager",
+        "web/cpp/game/ReplayFile": "web/cpp/game/ReplayFile",
+        "web/cpp/game/ReplayRecording": "web/cpp/game/ReplayRecording"
+      },
+      "host": {
+        "web/cpp/sdl/Application": "web/cpp/sdl/Application",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {}
+    },
+    "th14": {
+      "font": "installedWithFallback",
+      "game": {
+        "runtimes/th12/th12_web/cpp/game/GameSession": "runtimes/th12/th12_web/cpp/game/GameSession",
+        "runtimes/th12/th12_web/cpp/game/TitleMenu": "runtimes/th12/th12_web/cpp/game/TitleMenu",
+        "runtimes/th12/th12_web/cpp/game/TitleOptions": "runtimes/th12/th12_web/cpp/game/TitleMenu",
+        "runtimes/th12/th12_web/cpp/game/TitleTh14": "runtimes/th12/th12_web/cpp/game/TitleMenu",
+        "runtimes/th12/th12_web/cpp/game/EclResource": "runtimes/th12/th12_web/cpp/game/EclResource",
+        "runtimes/th12/th12_web/cpp/game/ReplayRecorder": "runtimes/th12/th12_web/cpp/game/ReplayRecorder",
+        "runtimes/th12/th12_web/cpp/game/ShotCallbacksTh14": "runtimes/th12/th12_web/cpp/game/ShotManager",
+        "runtimes/th12/th12_web/cpp/game/Replay": "runtimes/th12/th12_web/cpp/game/Replay",
+        "runtimes/th12/th12_web/cpp/game/PlayerFrame": "runtimes/th12/th12_web/cpp/game/PlayerFrame",
+        "runtimes/th12/th12_web/cpp/game/EnemyState": "runtimes/th12/th12_web/cpp/game/EnemyState",
+        "runtimes/th12/th12_web/cpp/game/EnemyFrame": "runtimes/th12/th12_web/cpp/game/EnemyFrame",
+        "runtimes/th12/th12_web/cpp/game/EnemyTh14Commands": "runtimes/th12/th12_web/cpp/game/EnemyCommands",
+        "runtimes/th12/th12_web/cpp/game/SpellController": "runtimes/th12/th12_web/cpp/game/GameBattle",
+        "runtimes/th12/th12_web/cpp/game/StageCompletion": "runtimes/th12/th12_web/cpp/game/StageCompletion",
+        "runtimes/th12/th12_web/cpp/game/ItemRewards": "runtimes/th12/th12_web/cpp/game/ItemRewards"
+      },
+      "host": {
+        "runtimes/th12/portable/sdl/Renderer": "runtimes/th12/portable/sdl/Renderer",
+        "runtimes/th12/th12_web/cpp/sdl/AudioDevice": "runtimes/th12/th12_web/cpp/sdl/AudioDevice"
+      },
+      "web": {},
+      "native": {},
+      "includes": [
+        "runtimes/th12/th12_web/cpp",
+        "runtimes/th12/th12_web/cpp/game",
+        "runtimes/th12/th12_web/cpp/sdl",
+        "runtimes/th12/portable/sdl",
+        "desktop"
+      ]
+    },
+    "th11": {
+      "font": "installed",
+      "game": {
+        "web/cpp/game/GameSession": "web/cpp/game/GameSession",
+        "web/cpp/game/TitleMenu": "web/cpp/game/TitleMenu",
+        "web/cpp/game/TitleOptions": "web/cpp/game/TitleMenu",
+        "web/cpp/game/TitleText": "web/cpp/game/TitleMenu",
+        "web/cpp/game/GameBattle": "web/cpp/game/GameBattle",
+        "web/cpp/game/PlayerMotion": "web/cpp/game/PlayerMotion",
+        "web/cpp/game/ReplayRecorder": "web/cpp/game/ReplayRecorder",
+        "web/cpp/game/PlayerFrame": "web/cpp/game/PlayerFrame",
+        "web/cpp/game/EnemyFrame": "web/cpp/game/EnemyFrame",
+        "web/cpp/game/EnemyStateCommands": "web/cpp/game/EnemyCommands",
+        "web/cpp/game/SpellController": "web/cpp/game/GameBattle",
+        "web/cpp/game/Hud": "web/cpp/game/Hud",
+        "web/cpp/game/GameSessionResources": "web/cpp/game/GameSessionResources",
+        "web/cpp/game/EnemyScript": "web/cpp/game/EnemyScript",
+        "web/cpp/game/StageScript": "web/cpp/game/Stage",
+        "web/cpp/game/StageCompletion": "web/cpp/game/StageCompletion"
+      },
+      "host": {
+        "web/cpp/sdl/AudioDevice": "web/cpp/sdl/AudioDevice",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {}
+    },
+    "th10": {
+      "font": "installed",
+      "includes": [
+        "web/cpp/game",
+        "web/cpp/sdl",
+        "web/cpp/platform",
+        "portable/sdl",
+        "desktop"
+      ],
+      "game": {
+        "web/cpp/game/TitleLoop": "web/cpp/game/TitleLoop",
+        "web/cpp/game/TitleSelection": "web/cpp/game/TitleSelection",
+        "web/cpp/game/TitleDraw": "web/cpp/game/TitleDraw",
+        "web/cpp/game/ResourceFiles": "web/cpp/game/ResourceFiles",
+        "web/cpp/game/ReplaySave": "web/cpp/game/ReplayFile",
+        "web/cpp/game/PlayerLifecycle": "web/cpp/game/PlayerLifecycle",
+        "web/cpp/game/PlayerFrame": "web/cpp/game/PlayerFrame",
+        "web/cpp/game/GameSession": "web/cpp/game/GameSession",
+        "web/cpp/game/PlayerMovement": "web/cpp/game/PlayerMovement",
+        "web/cpp/game/EnemyFrame": "web/cpp/game/EnemyFrame",
+        "web/cpp/game/EnemyStateCommands": "web/cpp/game/EnemyFrame",
+        "web/cpp/game/SpellFrame": "web/cpp/game/SpellCard",
+        "web/cpp/game/BulletCommands": "web/cpp/game/BulletEmitter",
+        "web/cpp/game/ItemFrame": "web/cpp/game/Item",
+        "web/cpp/game/GameProgression": "web/cpp/game/GameProgression",
+        "web/cpp/game/StageScript": "web/cpp/game/Stage",
+        "web/cpp/game/GuiResources": "web/cpp/game/GuiResources",
+        "web/cpp/game/AudioGame": "web/cpp/game/AudioGame",
+        "web/cpp/game/TitleReplays": "web/cpp/game/TitleReplays",
+        "web/cpp/game/EnemySceneCommands": "web/cpp/game/EnemySceneEnvironment"
+      },
+      "host": {
+        "portable/sdl/Renderer": "portable/sdl/Renderer",
+        "web/cpp/platform/Application": "web/cpp/platform/Application",
+        "web/cpp/platform/WorldSession": "web/cpp/platform/World",
+        "web/cpp/platform/WorldReplay": "web/cpp/platform/World",
+        "web/cpp/platform/ReplayFiles": "web/cpp/platform/ReplayFiles"
+      },
+      "web": {},
+      "native": {}
+    },
+    "th12": {
+      "bindingHeaders": ["src/game/GameSession.hpp"],
+      "game": {
+        "src/game/GameSession": "src/game/GameState",
+        "src/game/StageFlow": "src/game/StageFlow",
+        "src/game/Application": "src/game/GameState",
+        "src/game/PlayerSystem": "src/game/GameState",
+        "src/game/Items": "src/game/Items",
+        "src/game/EnemyManager": "src/game/GameState",
+        "src/game/SpellController": "src/game/GameState",
+        "src/game/Dialogue": "src/game/GameState",
+        "src/game/EclInterpreter": "src/game/GameState",
+        "src/game/Ufo": "src/game/Ufo",
+        "src/game/LaserWorld": "src/game/LaserWorld"
+      },
+      "host": {},
+      "web": {},
+      "native": {
+        "portable/sdl/TitleScenes": "portable/sdl/TitleScenes"
+      },
+      "includes": [
+        "src",
+        "src/game",
+        "portable/sdl"
+      ],
+      "drawData": true,
+      "textures": true
+    },
+    "th128": {
+      "game": {
+        "src/game/StageWorld": "src/game/StageWorld",
+        "src/game/PlayerHitHost": "src/game/PlayerHitHost"
+      },
+      "host": {},
+      "web": {},
+      "native": {},
+      "includes": [
+        "src"
+      ],
+      "drawData": true
+    },
+    "th07": {
+      "game": {
+        "src/GameManager": "src/GameManager",
+        "src/MainMenu": "src/MainMenu",
+        "src/EclManager": "src/EclManager",
+        "src/EnemyManager": "src/EnemyManager",
+        "src/Gui": "src/Gui",
+        "src/Controller": "src/Controller",
+        "src/Player": "src/Player",
+        "src/AsciiManager": "src/AsciiManager",
+        "src/ReplayManager": "src/ReplayManager",
+        "src/SoundPlayer": "src/SoundPlayer"
+      },
+      "host": {},
+      "web": {},
+      "native": {},
+      "drawData": true,
+      "logical640": true,
+      "includes": [
+        "src",
+        "src/pbg4"
+      ]
+    },
+    "th06": {
+      "game": {
+        "src/GameManager": "src/GameManager",
+        "src/MainMenu": "src/MainMenu",
+        "src/EclManager": "src/EclManager",
+        "src/EnemyManager": "src/EnemyManager",
+        "src/Gui": "src/Gui",
+        "src/Controller": "src/Controller",
+        "src/Player": "src/Player",
+        "src/AsciiManager": "src/AsciiManager",
+        "src/ReplayManager": "src/ReplayManager",
+        "src/BulletManager": "src/BulletManager",
+        "src/EnemyEclInstr": "src/EnemyEclInstr",
+        "src/ItemManager": "src/ItemManager",
+        "src/ResultScreen": "src/ResultScreen",
+        "src/Stage": "src/Stage",
+        "src/SoundPlayer": "src/SoundPlayer",
+        "src/Supervisor": "src/Supervisor"
+      },
+      "host": {},
+      "web": {},
+      "native": {},
+      "drawData": true,
+      "logical640": true,
+      "includes": [
+        "src",
+        "src/pbg4"
+      ],
+      "textures": true,
+      "backendTextures": true,
+      "bindingHeaders": ["src/AnmManager.hpp", "src/EnemyManager.hpp", "src/Gui.hpp", "src/SoundPlayer.hpp"]
+    },
+    "th08": {
+      "game": {
+        "web/cpp/game/TitleMenus": "web/cpp/game/TitleMenus",
+        "web/cpp/game/TitleSupport": "web/cpp/game/TitleMenus",
+        "web/cpp/game/TitleView": "web/cpp/game/TitleView",
+        "web/cpp/game/GameApplication": "web/cpp/game/GameApplication",
+        "web/cpp/game/EclProgram": "web/cpp/game/EclProgram",
+        "web/cpp/game/GameplayScene": "web/cpp/game/GameplayScene",
+        "web/cpp/game/GuiFlow": "web/cpp/game/GuiFlow",
+        "web/cpp/game/EclVariables": "web/cpp/game/EclVm",
+        "web/cpp/game/GraphicsMath": "web/cpp/game/GraphicsMath",
+        "web/cpp/game/PlayerLife": "web/cpp/game/PlayerLife",
+        "web/cpp/game/PlayerBomb": "web/cpp/game/PlayerBomb",
+        "web/cpp/game/EnemyPhases": "web/cpp/game/EnemyPopulation",
+        "web/cpp/game/EclLifecycle": "web/cpp/game/EclVm",
+        "web/cpp/game/EnemyDamage": "web/cpp/game/EnemyDamage",
+        "web/cpp/game/EnemyContact": "web/cpp/game/EnemyContact",
+        "web/cpp/game/SpellSystem": "web/cpp/game/SpellSystem",
+        "web/cpp/game/SpellHistory": "web/cpp/game/SpellHistory",
+        "web/cpp/game/SpellDrawing": "web/cpp/game/SpellDrawing",
+        "web/cpp/game/GuiController": "web/cpp/game/GuiController"
+      },
+      "host": {
+        "web/cpp/platform/BrowserRuntime": "web/cpp/platform/BrowserRuntime",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {},
+      "includes": [
+        "web/cpp",
+        "web/cpp/game",
+        "web/cpp/sdl",
+        "web/cpp/platform",
+        "portable/sdl",
+        "desktop",
+        "portable/input",
+        "portable",
+        "web/cpp/multiplayer"
+      ]
+    }
+  }
+}

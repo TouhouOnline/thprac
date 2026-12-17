@@ -28,7 +28,7 @@
 #include <SDL3/SDL_timer.h>
 #include "thprac_gui_input.h"
 #ifdef _WIN32
-#include <Windows.h>
+#include <windows.h>
 #endif
 #else
 #include <tchar.h>
@@ -60,6 +60,10 @@ namespace Gui {
 #endif
 #ifdef THPRAC_PORTABLE
     void ImplWin32UpdateMousePos(bool mouseMapping);
+    int ImplWin32GetKeyFrame(int vk)
+    {
+        return Gui::KeyboardInputGetRaw(vk);
+    }
 #else
     static ImGuiMouseCursor g_LastMouseCursor = ImGuiMouseCursor_COUNT;
     static bool g_HasGamepad = false;
@@ -612,6 +616,7 @@ namespace Gui {
         ImGuiIO& io = ImGui::GetIO();
         IM_ASSERT(io.Fonts->IsBuilt() && "Font atlas not built! It is generally built by the renderer back-end. Missing call to renderer _NewFrame() function? e.g. ImGui_ImplOpenGL3_NewFrame().");
 
+#ifndef THPRAC_DRAW_DATA
         // Setup time step
 #ifdef THPRAC_PORTABLE
         const auto current_time = SDL_GetPerformanceCounter();
@@ -621,6 +626,7 @@ namespace Gui {
 #endif
         io.DeltaTime = (float)(current_time - g_Time) / g_TicksPerSecond;
         g_Time = current_time;
+#endif
 
         // Update OS mouse position
         ImplWin32UpdateMousePos(mouseMapping);

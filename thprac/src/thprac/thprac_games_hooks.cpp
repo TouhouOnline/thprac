@@ -11,7 +11,7 @@ enum Key {
 }
 #ifdef THPRAC_PORTABLE
 #ifdef _WIN32
-#include <Windows.h>
+#include <windows.h>
 #include <dinput.h>
 #else
 #include "thprac_gui_input.h"
@@ -1419,7 +1419,11 @@ void GetDeviceState_Changed(uint8_t (&state)[256])
         if (IS_KEY_DOWN(keyBoardState[DIK_DOWNARROW]) && !IS_KEY_DOWN(last_keyBoardState[DIK_DOWNARROW]))
             keyBoard_press_time[K_DOWN] = cur_time;
 
+#ifdef THPRAC_PORTABLE
+        std::memcpy(last_keyBoardState, keyBoardState, sizeof(last_keyBoardState));
+#else
         memcpy_s(last_keyBoardState, num, keyBoardState, num);
+#endif
 
         if (IS_KEY_DOWN(keyBoardState[DIK_LEFTARROW]) && IS_KEY_DOWN(keyBoardState[DIK_RIGHTARROW])) {
             if (g_input_opt.g_socd_setting == InputOpt::SOCD_Setting::SOCD_2) {

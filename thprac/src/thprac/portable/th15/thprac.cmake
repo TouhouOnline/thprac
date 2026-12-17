@@ -15,7 +15,7 @@ function(eagler_bind_hooks output)
     list(APPEND headers --header "${hook_index}")
     add_custom_command(OUTPUT "${dest}"
         COMMAND "${Python3_EXECUTABLE}" -B "${dir}/bind.py" "${ARG_TOOL}" "${ARG_SOURCE}" "${dest}"
-                --depfile "${dest}.d" --cxx "${CMAKE_CXX_COMPILER}" ${headers} ${ARG_OPTIONS}
+                --depfile "${dest}.d" --cxx "${hook_cxx}" ${headers} ${ARG_OPTIONS}
         DEPENDS "${hook_index}" "${ARG_SOURCE}" ${ARG_HEADERS} "${ARG_TOOL}" "${dir}/bind.py"
                 "${CMAKE_CURRENT_SOURCE_DIR}/mods/hooks.hpp" "${cpp_hooks}/hooks.hpp"
         DEPFILE "${dest}.d"
@@ -59,7 +59,8 @@ set(plugin_args)
 foreach(unit IN LISTS plugin_sources)
     list(APPEND plugin_args --plugin "${unit}")
 endforeach()
-set_source_files_properties("${plugin}/overlay.cpp" "${purple}/thprac_games.cpp" PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_OPENGL_ES3)
+set_source_files_properties("${plugin}/overlay.cpp" "${purple}/portable/sdl.cpp"
+    "${purple}/thprac_games.cpp" PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_OPENGL_ES3)
 set(flags -DTH_NATIVE_PLATFORM=1 -DTH_ENABLE_THCRAP=1 "-D${platform}"
     -DTH15_DEVELOPMENT_HARNESS=0 -DTH15_PRESENTATION_LAB=0 -DNOMINMAX -DWIN32_LEAN_AND_MEAN
     "-I${game}" "-I${purple}" "-I${CMAKE_CURRENT_SOURCE_DIR}/../../common/include")
@@ -69,10 +70,19 @@ endif()
 if(CMAKE_SYSROOT)
     list(APPEND flags "--sysroot=${CMAKE_SYSROOT}")
 endif()
+set(hook_cxx "${CMAKE_CXX_COMPILER}")
 if(ANDROID)
-    list(APPEND flags -isystem "${CMAKE_SYSROOT}/usr/include/c++/v1"
-        -isystem "${CMAKE_SYSROOT}/usr/include/${CMAKE_LIBRARY_ARCHITECTURE}"
-        -isystem "${CMAKE_SYSROOT}/usr/include")
+    # bind.py queries the driver separately for its default C++ search paths.
+    # The unqualified NDK clang++ would report the build machine's headers.
+    get_filename_component(ndk_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    string(REPLACE "-none-" "-" ndk_target "${CMAKE_CXX_COMPILER_TARGET}")
+    set(hook_cxx "${ndk_bin}/${ndk_target}-clang++")
+    if(CMAKE_HOST_WIN32)
+        string(APPEND hook_cxx ".cmd")
+    endif()
+    if(NOT EXISTS "${hook_cxx}")
+        message(FATAL_ERROR "Missing NDK C++ driver for hook generation: ${hook_cxx}")
+    endif()
 endif()
 foreach(dir mods web/cpp web/cpp/sdl portable/sdl desktop)
     list(APPEND flags "-I${CMAKE_CURRENT_SOURCE_DIR}/${dir}")
@@ -114,6 +124,9 @@ foreach(dep SDL3_ttf::SDL3_ttf nlohmann_json::nlohmann_json)
     list(APPEND flags "-I$<JOIN:$<TARGET_PROPERTY:${dep},INTERFACE_INCLUDE_DIRECTORIES>,$<SEMICOLON>-I>")
 endforeach()
 list(APPEND flags "-I${imgui}" -DEAGLER_NATIVE_TOUCH=1)
+if(ANDROID)
+    list(APPEND flags "-I$<JOIN:$<TARGET_PROPERTY:eagler_android_touch,INTERFACE_INCLUDE_DIRECTORIES>,$<SEMICOLON>-I>")
+endif()
 if(TH15_GLES_INCLUDE)
     list(APPEND flags "-I${TH15_GLES_INCLUDE}")
 endif()
@@ -130,7 +143,7 @@ add_custom_command(OUTPUT "${hook_index}"
     COMMAND "${Python3_EXECUTABLE}" -B "${cpp_hooks}/bind.py"
             "${TH15_HOOK_BINDER}" "${primary}" "${hook_index}" ${plugin_args}
             -fno-access-control -DIMGUI_IMPL_OPENGL_ES3
-            ${host_args} --cxx "${CMAKE_CXX_COMPILER}" --depfile "${hook_index}.d" ${flags}
+            ${host_args} --cxx "${hook_cxx}" --depfile "${hook_index}.d" ${flags}
             "-I${purple}/../3rdParties/rapidjson/include" "-I${purple}/../3rdParties/rapidcsv"
             -DIMGUI_DISABLE_WIN32_FUNCTIONS
     DEPENDS ${units} "${primary}" ${plugin_sources} "${plugin}/sources.json"

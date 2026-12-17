@@ -1,7 +1,7 @@
 #include "thprac_utils.h"
 #ifdef THPRAC_PORTABLE
 #ifdef _WIN32
-#include <Windows.h>
+#include <windows.h>
 #include <dinput.h>
 #else
 #include "thprac_gui_input.h"
@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <vector>
 #include <SDL3/SDL_timer.h>
+#include <format>
+#include "thprac_gui_locale.h"
 #else
 #include "thprac_licence.h"
 #include "thprac_launcher_main.h"
@@ -213,9 +215,6 @@ const KeyDefine keyBindDefine[109] = {
 };
 
     #pragma endregion
-#ifdef THPRAC_PORTABLE
-}
-#else
 #pragma region TimeCvt
 std::string GetTime_HHMMSS(int64_t ns)
 {
@@ -334,6 +333,9 @@ std::string GetTime_YYMMDD_HHMMSS(int64_t ns)
 }
 #pragma endregion
 
+#ifdef THPRAC_PORTABLE
+}
+#else
 #pragma region Directory
 
 std::vector<std::wstring> g_directory;

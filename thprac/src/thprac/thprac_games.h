@@ -8,7 +8,13 @@
 #include <unordered_map>
 #include <optional>
 #ifdef THPRAC_PORTABLE
+#include <cmath>
 #include <span>
+#include <cstring>
+#include <iterator>
+#include <limits>
+#include <type_traits>
+#include <utility>
 #endif
 #define BOSS_MOVE_DOWN_RANGE_INIT 0.5
 
@@ -20,6 +26,24 @@ namespace THPrac {
     void FastRetry(int thprac_mode);
 
 #ifdef THPRAC_PORTABLE
+    // Pause the sequence without leaving sustained notes in the output device.
+    template<class Send>
+    void SilenceMidiChannels(Send send)
+    {
+        for (int channel = 0; channel < 16; ++channel) {
+            send(0xb0 | channel, 0x7b, 0); // All Notes Off
+            send(0xb0 | channel, 0x79, 0); // Reset All Controllers
+        }
+    }
+
+#ifdef THPRAC_DRAW_TEXTURES
+    struct DrawImage {
+        int width, height;
+        unsigned char* pixels;
+        unsigned serial;
+    };
+#endif
+    void ReleaseImage(ImTextureID texture);
     ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut = nullptr);
     void ReleaseCursor();
 #else
@@ -129,7 +153,8 @@ struct ThList {
 #endif
 enum game_gui_impl {
 #ifdef THPRAC_PORTABLE
-    IMPL_SDL_GL
+    IMPL_SDL_GL,
+    IMPL_DRAW_DATA
 #else
     IMPL_WIN32_DX8,
     IMPL_WIN32_DX9
@@ -154,6 +179,10 @@ void GameGuiRender(game_gui_impl impl);
 #pragma region Advanced Options Menu
 
 struct adv_opt_ctx {
+#ifdef THPRAC_PORTABLE
+    bool refreshSpeed = false;
+    bool freeSpeed = false;
+#endif
     int fps_status = 0;
     int fps = 60;
     double fps_dbl = 1.0 / 60.0;
@@ -201,10 +230,12 @@ inline void EndOptGroup()
 {
     ImGui::Unindent();
 }
-#ifndef THPRAC_PORTABLE
+#ifdef THPRAC_PORTABLE
+using FPSHelperCallback = void(int32_t);
+#else
 typedef void __stdcall FPSHelperCallback(int32_t);
-int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHelperCallback* callback);
 #endif
+int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHelperCallback* callback);
 bool GameFPSOpt(adv_opt_ctx& ctx, bool replay = true);
 bool GameplayOpt(adv_opt_ctx& ctx);
 void AboutOpt(const char* thanks_text = nullptr);
@@ -355,7 +386,50 @@ static bool ElBgmTestTemp(bool hotkey_status, bool practice_status,
 
 #ifdef THPRAC_PORTABLE
 bool ReplaySaveParam(std::vector<uint8_t>& file, const std::string& param, size_t fileLimit = UINT32_MAX);
-bool ReplayLoadParam(const std::vector<uint8_t>& file, std::string& param);
+bool ReplayLoadParam(std::span<const uint8_t> file, std::string& param);
+
+template<class Param, class Chapters, class Appearance, class Type>
+bool ReplayLoadParam(std::span<const uint8_t> file, Param& destination, const char (&magic)[5],
+                     const Chapters& chapters, const Appearance& appearance, const Type& type,
+                     int variantStage = -1, bool spellPractice = false)
+{
+    if (file.size() < 16 || std::memcmp(file.data(), magic, 4)) return false;
+    if (std::memcmp(magic, "T6RP", 4) && std::memcmp(magic, "T7RP", 4)) {
+        uint32_t offset;
+        std::memcpy(&offset, file.data() + 12, 4);
+        if (offset < 0x24) return false;
+    }
+    std::string json;
+    Param candidate{};
+    if (!ReplayLoadParam(file, json) || !candidate.ReadJson(json)) return false;
+    const auto valid = [&] {
+        if (!candidate.mode) return true;
+        if (candidate.mode == 2) return spellPractice && !candidate.section && !candidate.stage;
+        const auto stage = static_cast<size_t>(candidate.stage);
+        const auto id = candidate.section;
+        if (candidate.mode != 1 || stage >= std::size(chapters) || id < 0) return false;
+        if (!id) return true;
+        if (id >= 10000) {
+            const auto& count = chapters[stage];
+            return size_t(id - 10000) / 100 == stage + 1 &&
+                   id % 100 > 0 && id % 100 <= count[0] + count[1];
+        }
+        const auto contains = [&](const auto& table) {
+            for (size_t i = 0; i < std::size(table); ++i) {
+                if (i != stage && (candidate.stage != variantStage || i < std::size(chapters))) continue;
+                for (const auto& group : table[i])
+                    for (const auto entry : group)
+                        if (entry == id) return true;
+            }
+            return false;
+        };
+        return contains(appearance) || contains(type);
+    };
+    if (!valid()) return false;
+    destination = std::move(candidate);
+    return true;
+}
+
 #else
 typedef void*(__cdecl* p_malloc)(size_t size);
 
@@ -373,7 +447,7 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 #define ParseJson()                                \
     Reset();                                       \
     rapidjson::Document param;                     \
-    if (param.Parse(json.c_str()).HasParseError()) \
+    if (param.Parse(json.c_str()).HasParseError() || !param.IsObject()) \
         return false;
 #define CreateJson()           \
     rapidjson::Document param; \
@@ -387,9 +461,73 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 #define ForceJsonValue(value_name, comparator)                             \
     if (!param.HasMember(#value_name) || param[#value_name] != comparator) \
         return false;
+#ifdef THPRAC_PORTABLE
+// T6RP / T7RP used a nested JSON envelope before switching to the
+// original flat THPracParam payload. Only the old wire format clamps values.
+// The caller checks the outer game name before extracting its parameters.
+template<class Document>
+bool ReadLegacyPractice(Document& param, int lastStage)
+{
+    if (!param.HasMember("schema")) return !param.HasMember("params");
+    const auto& schema = param["schema"];
+    if ((schema != "thprac/portable-replay/1" && schema != "eagler-touhou/thprac-replay/1" &&
+         schema != "eagler-touhou/thprac-session/1") ||
+        !param.HasMember("params") || !param["params"].IsObject()) return false;
+    Document body;
+    body.CopyFrom(param["params"], body.GetAllocator());
+    if (body.HasMember("game") && body["game"] != param["game"]) return false;
+    for (auto field : {"dlg", "rankLock"})
+        if (body.HasMember(field) && !body[field].IsBool()) return false;
+    struct Limit { const char* key; int64_t high; };
+    const Limit limits[] {
+        {"mode", 1}, {"stage", lastStage}, {"section", 19999}, {"phase", 64}, {"frame", INT32_MAX},
+        {"score", 9999999990LL}, {"life", 8}, {"bomb", 8}, {"power", 128}, {"graze", 99999},
+        {"point", 9999}, {"point_total", 9999}, {"point_stage", 9999}, {"cherry", 9999990},
+        {"cherryMax", 9999990}, {"cherryPlus", 50000}, {"spellBonus", 30}, {"rank", 99}, {"fakeType", 4}
+    };
+    for (auto [key, high] : limits) {
+        if (!body.HasMember(key)) continue;
+        auto& value = body[key];
+        if (!value.IsInt64()) return false;
+        const auto number = value.GetInt64();
+        value.SetInt64(number < 0 ? 0 : number > high ? high : number);
+    }
+    param.Swap(body);
+    return true;
+}
+
+template<class T, class Value>
+bool ReadReplayNumber(T& target, const Value& value)
+{
+    if constexpr (std::is_same_v<T, bool>) {
+        if (value.IsBool()) {
+            target = value.GetBool();
+            return true;
+        }
+    }
+    if (!value.IsNumber()) return false;
+    if constexpr (std::is_floating_point_v<T>) {
+        const auto n = value.GetDouble();
+        if (!(n >= std::numeric_limits<T>::lowest() && n <= (std::numeric_limits<T>::max)()))
+            return false;
+        target = static_cast<T>(n);
+    } else if constexpr (std::is_signed_v<T>) {
+        if (!value.IsInt64() || value.GetInt64() < std::numeric_limits<T>::lowest() ||
+            value.GetInt64() > (std::numeric_limits<T>::max)()) return false;
+        target = static_cast<T>(value.GetInt64());
+    } else {
+        if (!value.IsUint64() || value.GetUint64() > (std::numeric_limits<T>::max)()) return false;
+        target = static_cast<T>(value.GetUint64());
+    }
+    return true;
+}
+#define GetJsonValue(value_name) \
+    if (param.HasMember(#value_name) && !ReadReplayNumber(value_name, param[#value_name])) return false;
+#else
 #define GetJsonValue(value_name)                                       \
     if (param.HasMember(#value_name) && param[#value_name].IsNumber()) \
         value_name = (decltype(value_name))param[#value_name].GetDouble();
+#endif
 #define GetJsonValueEx(value_name, type)                               \
     if (param.HasMember(#value_name) && param[#value_name].Is##type()) \
         value_name = (decltype(value_name))param[#value_name].Get##type();
@@ -406,6 +544,15 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
         param.AddMember(__key_##value_name, __value_##value_name, jalloc); \
     }
 
+#ifdef THPRAC_PORTABLE
+#define GetJsonArray(value_name, value_len)                                                      \
+    if (param.HasMember(#value_name)) {                                                          \
+        const auto& values = param[#value_name];                                                 \
+        if (!values.IsArray() || values.Size() > (value_len)) return false;                      \
+        for (rapidjson::SizeType i = 0; i < values.Size(); ++i)                                 \
+            if (!ReadReplayNumber(value_name[i], values[i])) return false;                       \
+    }
+#else
 #define GetJsonArray(value_name, value_len)                                                        \
     {                                                                                              \
         if (param.HasMember(#value_name) && param[#value_name].IsArray())                          \
@@ -414,6 +561,7 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
                     value_name[i] = (decltype(+value_name[i]))(param[#value_name][i].GetDouble()); \
     }
 
+#endif
 #define GetJsonArray2D(value_name, outer_len, inner_len)                                               \
     {                                                                                                  \
         if (param.HasMember(#value_name) && param[#value_name].IsArray())                              \
@@ -428,6 +576,7 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 #define GetJsonVectorArray(value_name, processor)                                                                       \
     {                                                                                                                   \
         if (param.HasMember(#value_name) && param[#value_name].IsArray()) {                                             \
+            if (param[#value_name].Size() > std::size(value_name)) return false;                                        \
             for (rapidjson::SizeType arr_i = 0; arr_i < param[#value_name].Size(); arr_i++) {                           \
                 const rapidjson::Value& vector = param[#value_name][arr_i];                                             \
                 if (vector.IsArray()) {                                                                                 \
@@ -470,7 +619,7 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 #define AddJsonVectorArray(value_name, processor)                                          \
     {                                                                                      \
         rapidjson::Value json_##value_name(rapidjson::kArrayType);                         \
-        for (size_t arr_i = 0; arr_i < elementsof(value_name); ++arr_i) {                  \
+        for (size_t arr_i = 0; arr_i < std::size(value_name); ++arr_i) {                  \
             rapidjson::Value vectorArray(rapidjson::kArrayType);                           \
             for (auto& e : value_name[arr_i]) {                                            \
                 rapidjson::Value elArray(rapidjson::kArrayType);                           \
@@ -484,7 +633,6 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 
 #pragma endregion
 
-#ifndef THPRAC_PORTABLE
 #pragma region Config Codes
 
 template <size_t maxLen = 12>
@@ -511,18 +659,26 @@ const char* GetTrimmedClipboardText()
 bool ValidateConfigCode(const char* input, size_t length = 12);
 #pragma endregion
 
-#endif
-
 #pragma region Virtual File System
 class VFile {
 public:
     VFile() = default;
 #ifdef THPRAC_PORTABLE
     bool valid = true;
+    struct WriteRange {
+        uint8_t* file;
+        size_t offset, length;
+        bool field;
+    };
+    std::vector<WriteRange>* writes = nullptr;
+    bool writingField = false;
 #endif
 
     void SetFile(void* buffer, size_t size)
     {
+#ifdef THPRAC_PORTABLE
+        if (!buffer && size) valid = false;
+#endif
         mBuffer = (uint8_t*)buffer;
         mSize = size;
         mPos = 0;
@@ -543,17 +699,23 @@ public:
     }
 
     void Write(const char* data);
+#ifdef THPRAC_PORTABLE
+    void Write(const void* data, size_t length);
+    VFile& operator<<(const char* text)
+    {
+        Write(text);
+        return *this;
+    }
+#else
     void Write(void* data, unsigned int length);
+#endif
     void Read(void* buffer, unsigned int length);
 
     template <typename T>
     VFile& operator<<(T data)
     {
 #ifdef THPRAC_PORTABLE
-        if (!valid || mPos > mSize || sizeof(T) > mSize - mPos)
-            valid = false;
-        else
-            Write(&data, sizeof(T));
+        Write(&data, sizeof(T));
 #else
         *(T*)(mBuffer + mPos) = data;
         mPos += sizeof(T);
@@ -575,7 +737,13 @@ public:
 #endif
     {
         SetPos(data.first);
+#ifdef THPRAC_PORTABLE
+        writingField = true;
+#endif
         operator<<(data.second);
+#ifdef THPRAC_PORTABLE
+        writingField = false;
+#endif
         return *this;
     }
 #ifndef THPRAC_PORTABLE
@@ -595,6 +763,14 @@ public:
 
 #endif
 private:
+#ifdef THPRAC_PORTABLE
+    bool CanTransfer(const void* data, size_t length)
+    {
+        if (mPos > mSize || length > mSize - mPos || (length && (!data || !mBuffer)))
+            valid = false;
+        return valid && length != 0;
+    }
+#endif
     uint8_t* mBuffer = nullptr;
     size_t mSize = 0;
     size_t mPos = 0;
@@ -769,6 +945,8 @@ bool QuickCfgHintText(bool reset = false);
 
 #pragma endregion
 
+#endif
+
 #pragma region Rounding
 
 /** round n down to nearest multiple of m */
@@ -794,6 +972,7 @@ inline float NormRad(float a)
 
 #pragma endregion
 
+#ifndef THPRAC_PORTABLE
 #pragma region ECL Warp
 struct ecl_write_t {
     uint32_t off = 0;

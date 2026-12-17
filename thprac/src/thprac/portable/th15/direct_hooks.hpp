@@ -22,6 +22,9 @@ void pace(uint64_t& next, uint64_t interval);
 #elif defined(MOD_UNIT_BrowserRuntime)
 #include "ApplicationState.hpp"
 #include "GameInput.hpp"
+#ifdef EAGLER_NATIVE_TOUCH
+#include <eagler/input/NativeTouch.hpp>
+#endif
 namespace th15::sdl { namespace {
     bool sample_and_tick();
     extern std::unique_ptr<ApplicationState> app;
@@ -31,11 +34,25 @@ namespace THPrac::TH15 {
     const std::unique_ptr<th15::sdl::ApplicationState>& game_state = th15::sdl::app;
     th15::GameInput& game_input = th15::sdl::controls;
 }
-#include <eagler/input/LauncherKeyboard.hpp>
-namespace th15::desktop { void shutdown(); }
-namespace th15::sdl { namespace { void poll_events(); } }
+namespace th15::sdl { namespace {
+    void process_event(const SDL_Event& event);
+#ifdef EAGLER_NATIVE_TOUCH
+    void native_controls();
+#endif
+#ifdef __EMSCRIPTEN__
+    double update_period();
+#endif
+} }
 namespace THPrac::TH15 {
-MOD_HOOK_DECL(th15::sdl::poll_events, BEFORE_CALL, &eagler::input::LauncherKeyboard::Handle)
+#ifdef __EMSCRIPTEN__
+MOD_HOOK_DECL(th15::sdl::update_period, MODIFY_RETURN, 1)
+double frame_period(double normal);
+#endif
+#ifdef EAGLER_NATIVE_TOUCH
+MOD_HOOK_DECL(th15::sdl::native_controls, MODIFY_ARGS, &eagler::touch::SetGameState)
+void touch_state(bool& replay, bool& enabled, bool& selector);
+#endif
+MOD_HOOK_DECL(th15::sdl::process_event, HEAD)
 void pointer_event(const SDL_Event& event);
 MOD_HOOK_DECL(th15::sdl::sample_and_tick, BEFORE_STORE, &th15::TitleKeyboard::format)
 void filter_keyboard(bool (&keys)[256]);

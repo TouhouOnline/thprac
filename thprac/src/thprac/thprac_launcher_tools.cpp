@@ -1724,7 +1724,7 @@ bool THGuiTestReactionTest::GuiUpdate(bool ingame)
     } break;
     
     case TOO_EARLY: {
-        ImGui::Text(S(THPRAC_TOOLS_REACTION_TEST_TOO_EARLY));
+        ImGui::TextUnformatted(S(THPRAC_TOOLS_REACTION_TEST_TOO_EARLY));
         if (ImGui::Button(S(THPRAC_TOOLS_REACTION_TEST_NEXT_TEST)) || ImGui::IsKeyPressed('Z') || ImGui::IsKeyPressed(VK_SHIFT)) // press z(90)/shift(16)
         {
             mFrameCount = 0;

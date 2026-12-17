@@ -1,10 +1,14 @@
 ﻿#include "thprac_games.h"
 #include "thprac_utils.h"
+#include "Thprac.hpp"
+#include "hooks.hpp"
+#include <algorithm>
+#include <array>
 
 
 namespace THPrac {
 namespace TH143 {
-    __declspec(noinline) void THGuiUpdate();
+    THPRAC_NOINLINE void THGuiUpdate();
     class THOverlay : public Gui::GameGuiWnd {
         THOverlay() noexcept
         {
@@ -63,36 +67,19 @@ namespace TH143 {
         }
 
         Gui::GuiHotKeyChord mMenu { "ModMenuToggle", "BACKSPACE", Gui::GetBackspaceMenuChord() };
-        HOTKEY_DEFINE(mMuteki, TH_MUTEKI, "F1", VK_F1)
-        PATCH_HK(0x44F272, "01")
-        HOTKEY_ENDDEF();
-
-        HOTKEY_DEFINE(mInfItems, TH_INFITEMS, "F2", VK_F2)
-        PATCH_HK(0x457860, "0F1F00"),
-        PATCH_HK(0x457F48, "0F1F00"),
-        PATCH_HK(0x458FCB, "0F1F00"),
-        PATCH_HK(0x45946A, "0F1F00"),
-        PATCH_HK(0x459608, "0F1F00"),
-        PATCH_HK(0x4597A6, "0F1F00"),
-        PATCH_HK(0x459950, "0F1F00"),
-        PATCH_HK(0x459EFF, "0F1F00"),
-        PATCH_HK(0x459F4A, "0F1F00"),
-        PATCH_HK(0x459F94, "0F1F00"),
-        PATCH_HK(0x459FF4, "0F1F00"),
-        PATCH_HK(0x45A5E3, "0F1F00"),
-        PATCH_HK(0x45B4EA, "0F1F00"),
-        PATCH_HK(0x45B9BC, "0F1F00"),
-        PATCH_HK(0x45BDE8, "0F1F00"),
-        PATCH_HK(0x45C1AD, "0F1F00"),
-        PATCH_HK(0x45C7FD, "0F1F00"),
-        PATCH_HK(0x45CE94, "0F1F00")
-        HOTKEY_ENDDEF();
-
-        HOTKEY_DEFINE(mTimeLock, TH_TIMELOCK, "F3", VK_F3)
-        PATCH_HK(0x41894d, "eb"),
-        PATCH_HK(0x4215C8, "90")
-        HOTKEY_ENDDEF();
     public:
+        Gui::GuiHotKey mMuteki { TH_MUTEKI, "F1", VK_F1 };
+        Gui::GuiHotKey mInfItems { TH_INFITEMS, "F2", VK_F2 };
+        Gui::GuiHotKey mTimeLock { TH_TIMELOCK, "F3", VK_F3 };
+
+        void Reset()
+        {
+            Close();
+            mMenu.Toggle(false);
+            mMuteki.Toggle(false);
+            mInfItems.Toggle(false);
+            mTimeLock.Toggle(false);
+        }
         Gui::GuiHotKey mElBgm { TH_EL_BGM, "F7", VK_F7 };
     };
 
@@ -101,37 +88,15 @@ namespace TH143 {
     private:
         void FpsInit()
         {
-            if ((mOptCtx.vpatch_base = (uintptr_t)GetModuleHandleW(L"openinputlagpatch.dll")) != NULL) {
-                OILPInit(mOptCtx);
-                if (mOptCtx.oilp_set_renderer)
-                    mOptCtx.oilp_set_renderer(THGuiUpdate);
-            } else if (*(uint8_t*)0x4e49c9 == 3) {
-                mOptCtx.fps_status = 1;
-
-                DWORD oldProtect;
-                VirtualProtect((void*)0x46f052, 4, PAGE_EXECUTE_READWRITE, &oldProtect);
-                *(double**)0x46f052 = &mOptCtx.fps_dbl;
-                VirtualProtect((void*)0x46f052, 4, oldProtect, &oldProtect);
-            } else
-                mOptCtx.fps_status = 0;
+            mOptCtx.fps_status = 2;
+            mOptCtx.fps_replay_slow = 15;
+            mOptCtx.fps_replay_fast = 480;
         }
         void FpsSet()
         {
-            if (mOptCtx.fps_status == 3) {
-                mOptCtx.oilp_set_game_fps(mOptCtx.fps);
-                mOptCtx.oilp_set_replay_skip_fps(mOptCtx.fps_replay_fast);
-                mOptCtx.oilp_set_replay_slow_fps(mOptCtx.fps_replay_slow);
-            } else if (mOptCtx.fps_status == 1) {
-                mOptCtx.fps_dbl = 1.0 / (double)mOptCtx.fps;
-            }
+            mOptCtx.fps_dbl = 1.0 / mOptCtx.fps;
         }
-        void GameplayInit()
-        {
-        }
-        void GameplaySet()
-        {
-        }
-
+        SINGLETON(THAdvOptWnd)
     public:
         THAdvOptWnd() noexcept
         {
@@ -142,7 +107,7 @@ namespace TH143 {
             OnLocaleChange();
 
             FpsInit();
-            GameplayInit();
+
         }
 
     protected:
@@ -189,13 +154,12 @@ namespace TH143 {
             ImGui::SetWindowFocus();
         }
 
+    public:
         adv_opt_ctx mOptCtx;
     };
     bool UpdateAdvOptWindow()
     {
-        static THAdvOptWnd* advOptWnd = nullptr;
-        if (!advOptWnd)
-            advOptWnd = new THAdvOptWnd();
+        auto* advOptWnd = &THAdvOptWnd::singleton();
         if (Gui::GetChordPressed(Gui::GetAdvancedMenuChord())) {
             if (advOptWnd->IsOpen())
                 advOptWnd->Close();
@@ -207,64 +171,118 @@ namespace TH143 {
         return advOptWnd->IsOpen();
     }
 
-    __declspec(noinline) void THGuiUpdate()
+    THPRAC_NOINLINE void THGuiUpdate()
     {
-        GameGuiBegin(IMPL_WIN32_DX9);
-
-        // Gui components update
+        GameGuiBegin(IMPL_DRAW_DATA);
         THOverlay::singleton().Update();
-
         GameGuiEnd(UpdateAdvOptWindow());
-        GameGuiRender(IMPL_WIN32_DX9);
+        GameGuiRender(IMPL_DRAW_DATA);
     }
 
-    HOOKSET_DEFINE(THMainHook)
-    EHOOK_DY(th143_render_1, 0x46ed3f, 5, {
-        THGuiUpdate();
-    })
-    EHOOK_DY(th143_render_2, 0x46f14f, 5, {
-        THGuiUpdate();
-    })
-    EHOOK_DY(th143_render_3, 0x46f2ee, 5, {
-        THGuiUpdate();
-    })
-    HOOKSET_ENDDEF()
-
-    static __declspec(noinline) void THGuiCreate()
+    // 0044f272 selects the active phase after the hit effect and sound.
+    MOD_HOOK(stage::playerDie, MODIFY_ASSIGNMENT, "phase", 1)
+    int th143_muteki(int phase)
     {
-        if (ImGui::GetCurrentContext()) {
-            return;
-        }
-        // Init
-        GameGuiInit(IMPL_WIN32_DX9, 0x4e47d8, 0x5390a0,
-            Gui::INGAGME_INPUT_GEN2, 0x4e19dc, 0x4e19d8, 0,
-            (*((int32_t*)0x53b0dc) >> 2) & 0xf);
-
-        SetDpadHook(0x401D72, 3);
-
-        // Gui components creation
-        THOverlay::singleton();
-
-        // Hooks
-        EnableAllHooks(THMainHook);
+        return *THOverlay::singleton().mMuteki ? 1 : phase;
     }
-    HOOKSET_DEFINE(THInitHook)
-    PATCH_DY(th143_startup_1, 0x45ef95, "eb")
-    PATCH_DY(th143_startup_2, 0x45fbaf, "eb")
-    EHOOK_DY(th143_gui_init_1, 0x45fd77, 3, {
-        self->Disable();
-        THGuiCreate();
-    })
-    EHOOK_DY(th143_gui_init_2, 0x46fc6b, 1, {
-        self->Disable();
-        THGuiCreate();
-    })
-    HOOKSET_ENDDEF()
-}
 
-void TH143Init()
-{
-    EnableAllHooks(TH143::THInitHook);
-    InitHook(143,(void*)0x46fdbc, (void*)0x46fb8d);
+    // The primary skills share the use decrement. The secondary skills also
+    // increment the attempt counter and start the HUD animation on every use.
+    MOD_HOOK(stage::skillConsume, CANCEL_IF)
+    bool th143_primary_items()
+    {
+        return *THOverlay::singleton().mInfItems;
+    }
+
+    MOD_HOOK(stage::skillSecondaryBegin, GUARD_WRITE, "skillSecondaryUses", "--")
+    bool th143_secondary_items()
+    {
+        return !*THOverlay::singleton().mInfItems;
+    }
+
+    // 0041894d and 004215c8 leave the animation and lifetime clocks running.
+    MOD_HOOK(stage::spellTick, GUARD_WRITE, "spellBonus", "=")
+    bool th143_spell_bonus()
+    {
+        return !*THOverlay::singleton().mTimeLock;
+    }
+
+    MOD_HOOK(stage::enemyAdvanceClocks, GUARD_WRITE, "current", "++")
+    bool th143_phase_clock()
+    {
+        return !*THOverlay::singleton().mTimeLock;
+    }
+
+    bool THGuiCreate(int locale)
+    {
+        if (!g_gameGuiContext) {
+            InitHook(143);
+            if (!GameGuiInit(Gui::INGAGME_INPUT_NONE, 0, 0)) {
+                ImGui::DestroyContext(g_gameGuiContext);
+                g_gameGuiContext = nullptr;
+                return false;
+            }
+        }
+        Gui::LocaleSet(static_cast<Gui::locale_t>(locale));
+        Gui::MenuChordInitArrays();
+        THOverlay::singleton();
+        THAdvOptWnd::singleton();
+        return true;
+    }
+
+    // The Web shell reads and restores the actual widgets, including changes
+    // made by pointer input. The ABI has no independent set of patch flags.
+    extern "C" {
+    int thprac_flags()
+    {
+        if (!enabled) return 0;
+        auto& menu = THOverlay::singleton();
+        return int(*menu.mMuteki) | (int(*menu.mInfItems) << 1) | (int(*menu.mTimeLock) << 2);
+    }
+    void thprac_set_flags(int value)
+    {
+        if (!enabled) return;
+        auto& menu = THOverlay::singleton();
+        menu.mMuteki.Toggle(value & 1);
+        menu.mInfItems.Toggle(value & 2);
+        menu.mTimeLock.Toggle(value & 4);
+    }
+    int thprac_windows()
+    {
+        if (!enabled) return 0;
+        return int(THOverlay::singleton().IsOpen()) | (int(THAdvOptWnd::singleton().IsOpen()) << 1);
+    }
+    void thprac_blur();
+    void thprac_enable(int on)
+    {
+        if (!on && enabled) {
+            thprac_blur();
+            THOverlay::singleton().Reset();
+            THAdvOptWnd::singleton().Close();
+        }
+        enabled = on && THGuiCreate(locale);
+    }
+    const int* thprac_speed()
+    {
+        static std::array<int, 4> result;
+        if (enabled) {
+            const auto& ctx = THAdvOptWnd::singleton().mOptCtx;
+            result = {ctx.fps, ctx.fps_replay_slow, ctx.fps_replay_fast, ctx.fps_debug_acc};
+        } else {
+            result = {60, 15, 480, 0};
+        }
+        return result.data();
+    }
+    void thprac_set_speed(int normal, int slow, int fast, int debug)
+    {
+        if (!enabled) return;
+        auto& ctx = THAdvOptWnd::singleton().mOptCtx;
+        ctx.fps = std::clamp(normal, 60, 6000);
+        ctx.fps_dbl = 1.0 / ctx.fps;
+        ctx.fps_replay_slow = std::clamp(slow, 1, 60);
+        ctx.fps_replay_fast = std::clamp(fast, 60, 1260);
+        ctx.fps_debug_acc = debug != 0;
+    }
+    }
 }
 }

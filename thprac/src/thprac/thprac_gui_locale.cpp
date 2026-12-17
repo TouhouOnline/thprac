@@ -11,9 +11,16 @@
 #include <iterator>
 #include <cstring>
 #ifdef _WIN32
-#include <Windows.h>
+#include <windows.h>
 #else
 #include <SDL3/SDL_locale.h>
+#ifdef THPRAC_INSTALLED_FONT
+#include <SDL3/SDL_filesystem.h>
+#include <string>
+#ifdef THPRAC_FONT_FALLBACK
+#include <filesystem>
+#endif
+#endif
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_stdinc.h>
 #include <limits>
@@ -542,7 +549,34 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
         }
     }
 #else
+#ifdef THPRAC_MEMORY_FONT
+    const void* LocaleFontBytes(size_t* size);
+#else
+#ifdef THPRAC_INSTALLED_FONT
+#ifdef THPRAC_FONT_FALLBACK
+    const char* LocaleFontFallback();
+#endif
+    static const char* LocaleFontPath()
+    {
+#ifdef __EMSCRIPTEN__
+        return "/unifont.otf";
+#else
+        static const auto installed = [] {
+            const char* base = SDL_GetBasePath();
+            return std::string(base ? base : "") + "unifont.otf";
+        }();
+#ifdef THPRAC_FONT_FALLBACK
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(std::filesystem::u8path(installed), error))
+            return LocaleFontFallback();
+#endif
+        return installed.c_str();
+#endif
+    }
+#else
     const char* LocaleFontPath();
+#endif
+#endif
 #endif
     bool LocaleCreateFont(float font_size)
     {
@@ -585,6 +619,12 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
 
 #else
             size_t fontDataSize = 0;
+#ifdef THPRAC_MEMORY_FONT
+            auto* bytes = LocaleFontBytes(&fontDataSize);
+            if (!bytes || !fontDataSize || fontDataSize > std::numeric_limits<int>::max()) return false;
+            fontData = ImGui::MemAlloc(fontDataSize);
+            if (fontData) std::memcpy(fontData, bytes, fontDataSize);
+#else
             void* bytes = SDL_LoadFile(LocaleFontPath(), &fontDataSize);
             if (!bytes || !fontDataSize || fontDataSize > std::numeric_limits<int>::max()) {
                 SDL_free(bytes);
@@ -593,6 +633,7 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
             fontData = ImGui::MemAlloc(fontDataSize);
             if (fontData) std::memcpy(fontData, bytes, fontDataSize);
             SDL_free(bytes);
+#endif
             if (!fontData) return false;
 #endif
             // Add Font
@@ -615,7 +656,7 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
             if (!__glocale_fonts[locale]) return false;
         }
 
-        ImGuiFreeType::BuildFontAtlas(io.Fonts, 0);
+        if (!ImGuiFreeType::BuildFontAtlas(io.Fonts, 0)) return false;
         LocaleSet(LocaleGet());
 #ifdef _WIN32
         LocaleFontWarning();

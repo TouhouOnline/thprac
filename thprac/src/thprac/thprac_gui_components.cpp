@@ -23,7 +23,7 @@ namespace THPrac
 
     void CustomMarker(const char* text, const char* desc)
     {
-        ImGui::TextDisabled(text);
+        ImGui::TextDisabled("%s", text);
         if (ImGui::IsItemHovered()) {
             ImGui::BeginTooltip();
             ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);

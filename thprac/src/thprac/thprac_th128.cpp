@@ -1,13 +1,37 @@
 ﻿#include "thprac_games.h"
+#ifdef THPRAC_PORTABLE
+#include "thprac_version.h"
+#include <cstdio>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#include <algorithm>
+#include <map>
+#include <set>
+#include <array>
+#include <bit>
+#include <eagler/thprac/PracticeMobilePanels.hpp>
+#include "hooks.hpp"
+#include "portable/sdl.hpp"
+#include "thprac_games_hooks.h"
+#include "game/PlayerHitHost.hpp"
+#include "practice/Thprac128Web.hpp"
+#include "practice/Thprac128Source.hpp"
+#endif
 #include "thprac_utils.h"
 
 
 namespace THPrac {
 namespace TH128 {
+#ifdef THPRAC_PORTABLE
+    static bool gameVisible;
+    static uint32_t pressedKeys, repeatedKeys;
+#else
     enum addr {
         PLAYER_PTR = 0x4B8A80,
     };
 
+#endif
     using std::pair;
     struct THPracParam {
         int32_t mode;
@@ -45,6 +69,10 @@ namespace TH128 {
             GetJsonValue(ice_power);
             GetJsonValue(ice_area);
 
+#ifdef THPRAC_PORTABLE
+            if (motivation < 0 || motivation > 100000 || perfect_freeze < 0 || perfect_freeze > 30000 ||
+                ice_power < 0 || ice_power > 10000 || ice_area < 0 || ice_area > 3000) return false;
+#endif
             return true;
         }
         std::string GetJson()
@@ -95,7 +123,7 @@ namespace TH128 {
         SINGLETON(THGuiPrac)
     public:
 
-        __declspec(noinline) void State(int state)
+        THPRAC_NOINLINE void State(int state)
         {
             switch (state) {
             case 0:
@@ -111,20 +139,7 @@ namespace TH128 {
                 Close();
                 *mNavFocus = 0;
 
-                // Fill Param
-                thPracParam.mode = *mMode;
-                thPracParam.stage = mStageMap[*mStart][*mPath][*mStage];
-                thPracParam.section = CalcSection();
-                thPracParam.phase = SpellPhase() ? *mPhase : 0;
-                if (SectionHasDlg(thPracParam.section))
-                    thPracParam.dlg = *mDlg;
-
-                thPracParam.score = *mScore;
-                thPracParam.motivation = *mLife;
-                thPracParam.perfect_freeze = *mBomb;
-                thPracParam.ice_power = *mPower;
-                thPracParam.ice_area = *mArea;
-
+                ReadPractice();
                 break;
             case 4:
                 Close();
@@ -133,6 +148,23 @@ namespace TH128 {
             default:
                 break;
             }
+        }
+
+        void ReadPractice()
+        {
+            // Fill Param
+            thPracParam.mode = *mMode;
+            thPracParam.stage = mStageMap[*mStart][*mPath][*mStage];
+            thPracParam.section = CalcSection();
+            thPracParam.phase = SpellPhase() ? *mPhase : 0;
+            if (SectionHasDlg(thPracParam.section))
+                thPracParam.dlg = *mDlg;
+
+            thPracParam.score = *mScore;
+            thPracParam.motivation = *mLife;
+            thPracParam.perfect_freeze = *mBomb;
+            thPracParam.ice_power = *mPower;
+            thPracParam.ice_area = *mArea;
         }
 
     protected:
@@ -194,8 +226,13 @@ namespace TH128 {
         }
         void PracticeMenu()
         {
-            if (mStart())
+            if (mStart()) {
+#ifdef THPRAC_PORTABLE
+                *mPath = *mStage = *mPhase = 0;
+                *mDlg = false;
+#endif
                 *mSection = *mChapter = 0;
+            }
             mMode();
             if (mModePrv) {
                 if (*mStart != 3) {
@@ -212,13 +249,13 @@ namespace TH128 {
                 }
 
                 char temp[256];
-                sprintf_s(temp, "%d%%%%", *mLife / 100);
+                std::snprintf(temp, sizeof(temp), "%d%%%%", *mLife / 100);
                 mLife(temp);
-                sprintf_s(temp, "%d%%%%", *mBomb / 100);
+                std::snprintf(temp, sizeof(temp), "%d%%%%", *mBomb / 100);
                 mBomb(temp);
-                sprintf_s(temp, "%d%%%%", *mArea);
+                std::snprintf(temp, sizeof(temp), "%d%%%%", *mArea);
                 mArea(temp);
-                sprintf_s(temp, "%d%%%%", *mPower / 100);
+                std::snprintf(temp, sizeof(temp), "%d%%%%", *mPower / 100);
                 mPower(temp);
                 mScore();
                 mScore.RoundDown(10);
@@ -255,7 +292,7 @@ namespace TH128 {
                 break;
             }
         }
-        bool SectionHasDlg(int32_t section)
+        static bool SectionHasDlg(int32_t section)
         {
             switch (section) {
             case TH128_A11_BOSS1:
@@ -289,12 +326,12 @@ namespace TH128 {
             case 1: // Chapter
                 mChapter.SetBound(1, chapterCounts[0] + chapterCounts[1]);
 
-                if (chapterCounts[1] == 0 && chapterCounts[2] != 0) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_N), *mChapter);
+                if (chapterCounts[1] == 0 && chapterCounts[0] != 0) {
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_N), *mChapter);
                 } else if (*mChapter <= chapterCounts[0]) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_1), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_1), *mChapter);
                 } else {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
                 };
 
                 mChapter(chapterStr);
@@ -305,7 +342,7 @@ namespace TH128 {
                         th_sections_cba[realStage][*mWarp - 2],
                         th_sections_str[::THPrac::Gui::LocaleGet()][mDiffculty]))
                     *mPhase = 0;
-                if (SectionHasDlg(th_sections_cba[*mStage][*mWarp - 2][*mSection]))
+                if (SectionHasDlg(th_sections_cba[realStage][*mWarp - 2][*mSection]))
                     mDlg();
                 break;
             case 4:
@@ -314,7 +351,7 @@ namespace TH128 {
                         th_sections_cbt[realStage][*mWarp - 4],
                         th_sections_str[::THPrac::Gui::LocaleGet()][mDiffculty]))
                     *mPhase = 0;
-                if (SectionHasDlg(th_sections_cbt[*mStage][*mWarp - 4][*mSection]))
+                if (SectionHasDlg(th_sections_cbt[realStage][*mWarp - 4][*mSection]))
                     mDlg();
                 break;
             default:
@@ -354,7 +391,8 @@ namespace TH128 {
             TH_MID_STAGE, TH_END_STAGE, TH_NONSPELL, TH_SPELL, TH_PHASE, TH_CHAPTER,
             TH_SCORE, TH128_MOTIVATION, TH128_PERFECT_FREEZE, TH128_ICE_POWER, TH128_ICE_AREA };
 
-        int mChapterSetup[16][2] {
+        friend class THGuiRep;
+        static constexpr int mChapterSetup[16][2] {
             { 5, 2 }, { 5, 4 }, { 4, 3 }, { 4, 3 }, { 5, 4 },
             { 5, 2 }, { 5, 3 }, { 4, 3 }, { 4, 3 }, { 5, 3 },
             { 4, 2 }, { 5, 3 }, { 5, 4 }, { 5, 4 }, { 5, 3 },
@@ -364,15 +402,28 @@ namespace TH128 {
         int mDiffculty = 0;
     };
     class THGuiRep : public Gui::GameGuiWnd {
+#ifdef THPRAC_PORTABLE
+        THGuiRep() noexcept = default;
+#else
         THGuiRep() noexcept
         {
             wchar_t appdata[MAX_PATH];
             GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
             mAppdataPath = appdata;
         }
+        std::wstring mAppdataPath;
+#endif
         SINGLETON(THGuiRep)
     public:
 
+#ifdef THPRAC_PORTABLE
+        void CheckReplay(std::span<const uint8_t> bytes)
+        {
+            mParamStatus = ReplayLoadParam(bytes, mRepParam, "128r",
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+            if (!mParamStatus) mRepParam.Reset();
+        }
+#else
         void CheckReplay()
         {
             uint32_t index = GetMemContent(0x4b8a9c, 0x5a2c);
@@ -387,9 +438,14 @@ namespace TH128 {
             else
                 mRepParam.Reset();
         }
+#endif
 
         bool mRepStatus = false;
+#ifdef THPRAC_PORTABLE
+        void State(int state, std::span<const uint8_t> bytes = {})
+#else
         void State(int state)
+#endif
         {
             switch (state) {
             case 1:
@@ -400,12 +456,16 @@ namespace TH128 {
                 thHardLock = false;
                 break;
             case 2:
+#ifdef THPRAC_PORTABLE
+                CheckReplay(bytes);
+#else
                 CheckReplay();
+#endif
                 break;
             case 3:
                 mRepStatus = true;
                 if (mParamStatus)
-                    memcpy(&thPracParam, &mRepParam, sizeof(THPracParam));
+                    thPracParam = mRepParam;
                 break;
             default:
                 break;
@@ -413,7 +473,6 @@ namespace TH128 {
         }
 
     protected:
-        std::wstring mAppdataPath;
         bool mParamStatus = false;
         THPracParam mRepParam;
     };
@@ -486,6 +545,14 @@ namespace TH128 {
         }
 
         Gui::GuiHotKeyChord mMenu { "ModMenuToggle", "BACKSPACE", Gui::GetBackspaceMenuChord() };
+#ifdef THPRAC_PORTABLE
+        Gui::GuiHotKey mMuteki { TH_MUTEKI, "F1", VK_F1 };
+        Gui::GuiHotKey mInfLives { TH_INFLIVES, "F2", VK_F2 };
+        Gui::GuiHotKey mInfBombs { TH_INFBOMBS, "F3", VK_F3 };
+        Gui::GuiHotKey mInfPower { TH_INFPOWER, "F4", VK_F4 };
+        Gui::GuiHotKey mTimeLock { TH_TIMELOCK, "F5", VK_F5 };
+        Gui::GuiHotKey mAutoBomb { TH_AUTOBOMB, "F6", VK_F6 };
+#else
         HOTKEY_DEFINE(mMuteki, TH_MUTEKI, "F1", VK_F1)
         PATCH_HK(0x43D0D5, "01"),
         PATCH_HK(0x43B7FA, "eb"),
@@ -514,6 +581,7 @@ namespace TH128 {
         PATCH_HK(0x43B8E8, "c6"),
         PATCH_HK(0x43B8F1, "00")
         HOTKEY_ENDDEF();
+#endif
 
     public:
         Gui::GuiHotKey mElBgm { TH_EL_BGM, "F7", VK_F7 };
@@ -576,11 +644,16 @@ namespace TH128 {
 
         virtual void OnPreUpdate() override
         {
+#ifdef THPRAC_PORTABLE
+            if (gameVisible) GameUpdateInner(128);
+            if (*THOverlay::singleton().mInGameInfo && gameVisible) {
+#else
             if (GetMemContent(PLAYER_PTR)) {
                 GameUpdateInner(128);
             } else {
             }
             if (*(THOverlay::singleton().mInGameInfo) && GetMemContent(PLAYER_PTR)) {
+#endif
                 SetPos(516.0f, 226.0f);
                 SetSize(120.0f, 0.0f);
                 Open();
@@ -596,6 +669,18 @@ namespace TH128 {
     class THAdvOptWnd : public Gui::PPGuiWnd {
         // Option Related Functions
     private:
+#ifdef THPRAC_PORTABLE
+        void FpsInit()
+        {
+            mOptCtx.fps_status = 2;
+            mOptCtx.fps_replay_slow = 15;
+            mOptCtx.fps_replay_fast = 480;
+        }
+        void FpsSet()
+        {
+            mOptCtx.fps_dbl = 1.0 / mOptCtx.fps;
+        }
+#else
         void FpsInit()
         {
             if ((mOptCtx.vpatch_base = (uintptr_t)GetModuleHandleW(L"openinputlagpatch.dll")) != NULL) {
@@ -639,6 +724,7 @@ namespace TH128 {
         {
         }
 
+#endif
         THAdvOptWnd() noexcept
         {
             SetWndFlag(ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove);
@@ -653,12 +739,25 @@ namespace TH128 {
 
             OnLocaleChange();
             FpsInit();
+#ifdef THPRAC_PORTABLE
+        }
+#else
             GameplayInit();
         }
+#endif
         SINGLETON(THAdvOptWnd)
 
     public:
-        __declspec(noinline) static bool StaticUpdate()
+#ifdef THPRAC_PORTABLE
+        void FpsUpd()
+        {
+#ifdef THPRAC_PORTABLE
+            FPSHelper(mOptCtx, THGuiRep::singleton().mRepStatus, true, false,
+                [](int32_t fps) { Sdl::interval = 1.0 / std::max(1, fps); });
+#endif
+        }
+#endif
+        THPRAC_NOINLINE static bool StaticUpdate()
         {
             auto& advOptWnd = THAdvOptWnd::singleton();
 
@@ -828,7 +927,7 @@ namespace TH128 {
         ecl << 0 << 0x001c000b << 0x01ff0000 << 0
             << 0xC << "MBossCard1" << (char)'\0';
     }
-    __declspec(noinline) void THStageWarp(ECLHelper& ecl, int stage, int portion)
+    THPRAC_NOINLINE void THStageWarp(ECLHelper& ecl, int stage, int portion)
     {
         if (stage == 1) {
             switch (portion) {
@@ -1307,7 +1406,7 @@ namespace TH128 {
             }
         }
     }
-    __declspec(noinline) void THPatch(ECLHelper& ecl, th_sections_t section)
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
     {
         switch (section) {
         case THPrac::TH128::TH128_A11_MID1:
@@ -2132,10 +2231,15 @@ namespace TH128 {
             break;
         }
     }
-    __declspec(noinline) void THSectionPatch()
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THSectionPatch(ECLHelper& ecl)
+    {
+#else
+    THPRAC_NOINLINE void THSectionPatch()
     {
         ECLHelper ecl;
         ecl.SetBaseAddr((void*)GetMemAddr(0x4b8948, 0xb4, 0xC));
+#endif
 
         auto section = thPracParam.section;
         if (section >= 10000 && section < 20000) {
@@ -2153,18 +2257,26 @@ namespace TH128 {
             return 0;
         if (!thPracParam.mode)
             return 0;
-        else if (thPracParam.section >= 10000)
+        else if (unsigned(thPracParam.section) >= std::size(th_sections_bgm))
             return 0;
         else if (thPracParam.dlg)
             return 0;
         else
             return th_sections_bgm[thPracParam.section];
     }
+#ifdef THPRAC_PORTABLE
+    bool THSaveReplay(std::vector<uint8_t>& bytes, size_t limit)
+    {
+        return ReplaySaveParam(bytes, thPracParam.GetJson(), limit);
+    }
+#else
     void THSaveReplay(char* repName)
     {
         ReplaySaveParam(mb_to_utf16(repName, 932).c_str(), thPracParam.GetJson());
     }
+#endif
 
+#ifndef THPRAC_PORTABLE
     HOOKSET_DEFINE(THMainHook)
     EHOOK_DY(th128_on_restart, 0x42657f, 6, {
         thLock = thHardLock;
@@ -2452,4 +2564,473 @@ void TH128Init()
     EnableAllHooks(TH128::THInitHook);
     InitHook(128,(void*)0x455669);
 }
+#else
+
+    using Program = th128::ecl::Program;
+    using Programs = std::unordered_map<std::string,Program>;
+    using Region = Program::PracticeRegion;
+    using Instruction = th128::ecl::Instruction;
+
+    static constexpr const char* stageNames[] {
+        "st_a1_1.ecl","st_a1_2.ecl","st_a1_3.ecl","st_a2_2.ecl","st_a2_3.ecl",
+        "st_b1_1.ecl","st_b1_2.ecl","st_b1_3.ecl","st_b2_2.ecl","st_b2_3.ecl",
+        "st_c1_1.ecl","st_c1_2.ecl","st_c1_3.ecl","st_c2_2.ecl","st_c2_3.ecl","st_ex.ecl"
+    };
+
+    // A translated spell title can change the size of its instruction.
+    // The Japanese SCPT command lengths are indexed by spell number (four
+    // ranks per story card, then ten individual Extra cards). Code positions
+    // come from the loaded subroutines, including their original padding.
+    static constexpr uint8_t cardSizes[] {
+        60,56,56,60,64,64,60,60,64,72,56,60,60,64,56,56,60,56,72,56,
+        60,64,60,64,68,60,56,60,60,72,56,60,64,60,56,64,60,64,72,56,
+        60,56,64,64,68,60,60,60,56,72,56,60,60,64,64,68,60,56,72,56,
+        60,68,56,56,76,60,60,60,72,48
+    };
+
+    struct CodeImage {
+        struct Position { uint32_t actual, base, end; };
+        std::map<uint32_t,Position> lines;
+        std::vector<uint8_t> bytes;
+
+        bool init(const Program& program)
+        {
+            const auto& raw = program.resource().bytes;
+            std::vector<const th128::ecl::Subroutine*> sorted;
+            for (const auto& sub : program.subroutines()) sorted.push_back(&sub);
+            std::sort(sorted.begin(),sorted.end(),[](auto a, auto b){ return a->fileOffset < b->fileOffset; });
+            uint32_t cursor = 0;
+            for (auto* sub : sorted) {
+                const auto base = sub->fileOffset + 16;
+                const auto end = base + sub->codeSize;
+                if (base < cursor || end > raw.size()) return false;
+                bytes.insert(bytes.end(),raw.begin()+cursor,raw.begin()+base);
+                for (const auto& ins : sub->instructions) {
+                    uint32_t pos = base + ins.offset;
+                    lines.emplace(uint32_t(bytes.size()),Position{pos,base,end});
+                    size_t width = ins.size;
+                    if (ins.opcode==422 || ins.opcode==428 || (ins.opcode>=437 && ins.opcode<=439)) {
+                        if (ins.rawWords.empty()) return false;
+                        const auto id = ins.rawWords[0];
+                        if (id>=250 || (id<240 && id%4)) return false;
+                        width = cardSizes[id<240?id/4:60+id-240];
+                    }
+                    const auto next = bytes.size()+width;
+                    bytes.insert(bytes.end(),raw.begin()+pos,raw.begin()+pos+ins.size);
+                    bytes.resize(next);
+                }
+                lines.emplace(uint32_t(bytes.size()),Position{end,base,end});
+                cursor = end;
+            }
+            bytes.insert(bytes.end(),raw.begin()+cursor,raw.end());
+            return true;
+        }
+
+        bool read(uint32_t pos, Instruction& out) const
+        {
+            if (pos > bytes.size() || bytes.size()-pos<16) return false;
+            const auto* data=bytes.data()+pos;
+            std::memcpy(&out.time,data,4);
+            std::memcpy(&out.opcode,data+4,2);
+            std::memcpy(&out.size,data+6,2);
+            std::memcpy(&out.parameterMask,data+8,2);
+            out.rankMask=data[10];
+            out.parameterCount=data[11];
+            std::memcpy(&out.stackOffset,data+12,4);
+            const bool call=out.opcode==11 && out.parameterCount==1;
+            uint32_t length=0;
+            if (call) {
+                if (bytes.size()-pos<20) return false;
+                std::memcpy(&length,data+16,4);
+                if (length==0 || length>256 || length%4) return false;
+                out.size=std::max<uint16_t>(out.size,uint16_t(20+length));
+            }
+            if (out.size<16 || out.size%4 || bytes.size()-pos<out.size) return false;
+            out.rawWords.resize((out.size-16)/4);
+            if (!out.rawWords.empty()) std::memcpy(out.rawWords.data(),data+16,out.size-16);
+            if (call) {
+                auto* text=reinterpret_cast<uint8_t*>(out.rawWords.data()+1);
+                auto* end=std::find(text,text+length,0);
+                if (end==text+length) return false;
+                std::fill(end,text+length,0);
+            }
+            return true;
+        }
+
+        bool publish(Program& program, const std::vector<VFile::WriteRange>& writes, std::string& error) const
+        {
+            std::vector<std::pair<uint32_t,uint32_t>> spans;
+            std::set<uint32_t> fields;
+            for (const auto& w : writes) {
+                if (w.file!=bytes.data()) continue;
+                uint32_t pos=uint32_t(w.offset), limit=uint32_t(w.offset+w.length);
+                if (!w.field) spans.emplace_back(pos,limit);
+                else while (pos<limit) {
+                    auto next=lines.upper_bound(pos);
+                    if (next==lines.begin() || next==lines.end()) return false;
+                    fields.insert(std::prev(next)->first);
+                    pos=next->first;
+                }
+            }
+            std::sort(spans.begin(),spans.end());
+            std::map<uint32_t,uint32_t> blocks;
+            for (auto [start,end] : spans) {
+                if (!blocks.empty() && start<=blocks.rbegin()->second)
+                    blocks.rbegin()->second=std::max(blocks.rbegin()->second,end);
+                else blocks[start]=end;
+            }
+            for (auto field : fields) blocks.try_emplace(field,field+1);
+            std::vector<Region> regions;
+            uint32_t previous=0;
+            for (auto [start,limit] : blocks) {
+                if (start<previous && limit==start+1) continue;
+                auto line=lines.find(start);
+                if (start<previous || line==lines.end()) return false;
+                auto [actual,base,end]=line->second;
+                Region region{actual,0,{}};
+                uint32_t pos=start;
+                while (pos<limit) {
+                    auto& ins=region.instructions.emplace_back();
+                    if (!read(pos,ins)) return false;
+                    ins.offset=actual-base+pos-start;
+                    if (ins.opcode>=12 && ins.opcode<=14) {
+                        if (ins.rawWords.size()!=2) return false;
+                        auto target=lines.find(pos+ins.rawWords[0]);
+                        if (target==lines.end() || target->second.base!=base) return false;
+                        ins.rawWords[0]=target->second.actual-(base+ins.offset);
+                    }
+                    pos+=ins.size;
+                    if (!ins.opcode) {
+                        ins.size=16;
+                        ins.parameterCount=ins.parameterMask=ins.stackOffset=0;
+                        ins.rawWords.clear();
+                    }
+                }
+                auto next=lines.lower_bound(pos);
+                if (next==lines.end() || next->second.base!=base) {
+                    region.endOffset=end;
+                    previous=start+end-actual;
+                } else {
+                    region.endOffset=next->second.actual;
+                    previous=next->first;
+                }
+                regions.push_back(std::move(region));
+            }
+            if (regions.empty()) return true;
+            // Bosses B and C reach their direct-card call one tick before A.
+            // Let the leader finish registering the phase before its partners.
+            if (regions.size()==3 && regions[0].instructions.size()==2 &&
+                regions[0].instructions[0].opcode==411 && regions[1].instructions.size()==1 &&
+                regions[2].instructions.size()==1) {
+                const auto card = [](const Instruction& ins) -> uint32_t {
+                    return ins.opcode==11 && ins.rawWords.size()==4 && ins.rawWords[0]==12 &&
+                        ins.rawWords[1]==0x73736f42 && ins.rawWords[2]==0x64726143 ? ins.rawWords[3] : 0;
+                };
+                auto a=card(regions[0].instructions[1]);
+                auto& b=regions[1].instructions.front();
+                auto& c=regions[2].instructions.front();
+                if (a>='1' && a<='5' && card(b)==(a|('B'<<8)) && card(c)==(a|('C'<<8))) b.time=c.time=1;
+            }
+            Program next;
+            if (!program.withPracticeRegions(program.resource().bytes,regions,next,error)) return false;
+            program=std::move(next);
+            return true;
+        }
+    };
+
+    static bool patchFiles(Programs& sources, const std::string& stage, std::string& error)
+    {
+        auto boss=stage.substr(0,stage.size()-4)+"b.ecl";
+        for (const auto& name : {stage,boss,std::string("default.ecl")}) {
+            auto found=sources.find(name);
+            if (found==sources.end() || !th128::practice::source_detail::identify(name,found->second,error))
+                return false;
+        }
+        CodeImage root, bossCode;
+        if (!root.init(sources.at(stage)) || !bossCode.init(sources.at(boss))) return false;
+        std::span<uint8_t> files[]{root.bytes,{},bossCode.bytes};
+        std::vector<VFile::WriteRange> writes;
+        ECLHelper ecl;
+        ecl.SetBaseAddr(files);
+        ecl.writes=&writes;
+        THSectionPatch(ecl);
+        return ecl.valid && root.publish(sources.at(stage),writes,error) &&
+            bossCode.publish(sources.at(boss),writes,error);
+    }
+
+    struct PracticeSession {
+        std::optional<ThpracChapter> pending, active;
+        Programs patched;
+    };
+    static std::map<const th128::StageWorld*, PracticeSession> sessions;
+    static const th128::StageWorld* toolOwner;
+    static unsigned toolMask;
+
+    std::optional<ThpracChapter> selection(const th128::StageWorld& world)
+    {
+        auto it = sessions.find(&world);
+        return it == sessions.end() ? std::nullopt : it->second.active;
+    }
+
+    unsigned tools() { return toolMask; }
+
+    void resetSession() { toolOwner = nullptr; toolMask = 0; }
+
+    bool applyTools(th128::StageWorld& world, unsigned mask, std::string& error)
+    {
+        error.clear();
+        if (mask > 127 || !world.started_ || world.executing_ || world.faulted() ||
+            world.entityRetirementAttempted_ || (toolOwner && toolOwner != &world)) {
+            error = "practice tools require the active idle world";
+            return false;
+        }
+        toolOwner = &world;
+        Sdl::enabled = true;
+        toolMask = mask;
+        return true;
+    }
+
+    bool prepare(th128::StageWorld& world, ThpracChapter choice, std::string& error)
+    {
+        error.clear();
+        if (sessions.contains(&world) || world.started_ || world.executing_ || world.entityRetirementAttempted_ ||
+            world.bulletRetirementAttempted_ || world.faulted()) {
+            error = "practice requires a fresh, unconfigured world";
+            return false;
+        }
+        auto& initial = choice.initial;
+        if (initial.score < 0 || initial.score > 9999999990LL ||
+            initial.motivation < 0 || initial.motivation > 100000 ||
+            initial.perfect_freeze < 0 || initial.perfect_freeze > 30000 ||
+            initial.ice_power < 0 || initial.ice_power > 10000 ||
+            initial.ice_area < 0 || initial.ice_area > 3000) {
+            error = "practice resources are outside original bounds";
+            return false;
+        }
+        initial.score = initial.score / 10 * 10;
+        if (!choice.nonNormal || choice.stageId < 1 || choice.stageId > std::size(stageNames) ||
+            choice.difficulty < 0 || choice.difficulty > 4 || (choice.stageId == 16) != (choice.difficulty == 4)) {
+            error = "invalid practice stage or rank";
+            return false;
+        }
+        const auto index = choice.stageId - 1;
+        const auto& counts = THGuiPrac::mChapterSetup[index];
+        bool found = false;
+        for (const auto& group : th_sections_cba[index])
+            for (auto id : group) if (id && id == choice.section) found = true;
+        if ((choice.chapter && (choice.section || choice.chapter > unsigned(counts[0] + counts[1]))) ||
+            (!choice.chapter && !found) || choice.phase > (choice.section == 156 ? 3u : 0u) ||
+            (choice.dialogue && !THGuiPrac::SectionHasDlg(choice.section))) {
+            error = "practice destination does not belong to this route";
+            return false;
+        }
+
+        auto candidate = world.sources_;
+        const auto saved = thPracParam;
+        thPracParam.Reset();
+        thPracParam.mode = 1;
+        thPracParam.stage = index;
+        thPracParam.section = choice.section ? choice.section : 10000 + choice.stageId * 100 + choice.chapter;
+        thPracParam.phase = choice.phase;
+        thPracParam.dlg = choice.dialogue;
+        thPracParam.score = initial.score;
+        thPracParam.motivation = initial.motivation;
+        thPracParam.perfect_freeze = initial.perfect_freeze;
+        thPracParam.ice_power = initial.ice_power;
+        thPracParam.ice_area = initial.ice_area;
+        if (!patchFiles(candidate, stageNames[index], error)) {
+            thPracParam = saved;
+            if (error.empty()) error = "missing or incompatible practice ECL";
+            return false;
+        }
+        auto& session = sessions[&world];
+        Sdl::enabled = true;
+        session.pending = choice;
+        session.patched = std::move(candidate);
+        return true;
+    }
+
+    bool bindTerminal(th128::StageWorld& world, std::function<bool(std::string&)> validator, std::string& error)
+    {
+        constexpr std::array<unsigned,7> stages { 3,5,8,10,13,15,16 };
+        const auto owner = selection(world);
+        error.clear();
+        if (!owner || !world.started_ || world.executing_ || world.frame_ || world.faulted() ||
+            world.replayTerminalDrain_ || world.stageTransitionOwner_ || world.ordinaryTerminalDrain_.bound() ||
+            !validator || std::find(stages.begin(), stages.end(), owner->stageId) == stages.end()) {
+            error = "practice terminal drain requires a fresh terminal practice world";
+            return false;
+        }
+        world.replayTerminalDrain_ = std::move(validator);
+        return true;
+    }
+
+    MOD_HOOK(th128::StageWorld::load, CANCEL_WITH)
+    std::optional<bool> retain_sources(th128::StageWorld& self, std::string& error)
+    {
+        if (!sessions.contains(&self) || !sessions.at(&self).pending) return std::nullopt;
+        error = "resources cannot change after practice selection";
+        return false;
+    }
+
+    MOD_HOOK(th128::StageWorld::reset, FALLTHROUGH)
+    void release_world(th128::StageWorld& self)
+    {
+        sessions.erase(&self);
+        if (toolOwner == &self) resetSession();
+    }
+
+    MOD_HOOK(th128::StageWorld::unloadSources, HEAD)
+    void unload_world(th128::StageWorld& self)
+    {
+        release_world(self);
+    }
+
+    MOD_HOOK(th128::StageWorld::start, CANCEL_WITH)
+    std::optional<bool> begin_route(th128::StageWorld& self, const std::string& stage, int difficulty, std::uint16_t seed)
+    {
+        auto it = sessions.find(&self);
+        if (it == sessions.end()) return std::nullopt;
+        auto& session = it->second;
+        if (!session.pending || self.executing_ || self.faulted() || self.entityRetirementAttempted_ ||
+            self.bulletRetirementAttempted_ || stage != stageNames[session.pending->stageId - 1] ||
+            difficulty != session.pending->difficulty) {
+            self.operationError_ = "reset practice before changing stage or rank";
+            return false;
+        }
+        const auto choice = *session.pending;
+        auto programs = std::move(session.patched);
+        if (!self.startWithSources(stage, difficulty, seed, programs)) {
+            if (auto pending = sessions.find(&self); pending != sessions.end())
+                pending->second.patched = std::move(programs);
+            return false;
+        }
+        sessions[&self].active = choice;
+        return true;
+    }
+
+    MOD_HOOK(th128::StageWorld::firstLocalPass, HANDLED_IF)
+    bool defer_section(th128::StageWorld& self)
+    {
+        const auto active = selection(self);
+        return active && active->section;
+    }
+
+    MOD_HOOK(th128::StageWorld::advancePhaseClock, HANDLED_IF)
+    bool lock_timer(th128::StageWorld& self)
+    {
+        return toolOwner == &self && (tools() & 16);
+    }
+
+    MOD_HOOK(th128::player::PlayerHitHost::confirmedOverlap, MODIFY_VARIABLE, "decision", 1)
+    th128::player::hit::GateDecision prevent_hit(th128::player::hit::GateDecision decision)
+    {
+        if ((tools() & 1) && !decision.helperReturn) decision.helperReturn = 1;
+        return decision;
+    }
+    bool THGuiCreate(int language)
+    {
+        if (!g_gameGuiContext) {
+            InitHook(128);
+            if (!GameGuiInit(Gui::INGAGME_INPUT_GEN2, reinterpret_cast<intptr_t>(&pressedKeys),
+                            reinterpret_cast<intptr_t>(&repeatedKeys))) {
+                ImGui::DestroyContext(g_gameGuiContext);
+                g_gameGuiContext = nullptr;
+                return false;
+            }
+            Gui::MenuChordInitArrays();
+        }
+        Gui::LocaleSet(static_cast<Gui::locale_t>(language));
+        THGuiPrac::singleton();
+        THOverlay::singleton();
+        THAdvOptWnd::singleton();
+        TH128InGameInfo::singleton();
+        return true;
+    }
+
+    void THGuiBegin(int locale, unsigned edge, unsigned repeat)
+    {
+        pressedKeys = edge;
+        repeatedKeys = repeat;
+        Gui::LocaleSet(static_cast<Gui::locale_t>(locale));
+        GameGuiBegin(IMPL_DRAW_DATA, true);
+    }
+
+    void THGuiEnd()
+    {
+        GameGuiEnd(false);
+        GameGuiRender(IMPL_DRAW_DATA);
+    }
+
+    void THGuiPractice(int start, int rank, int mode, bool focus, bool route, int32_t* result)
+    {
+        auto& menu = THGuiPrac::singleton();
+        const auto saved = thPracParam;
+        menu.mDiffculty = std::clamp(rank, 0, 3);
+        if (focus) {
+            menu.State(1);
+            *menu.mMode = menu.mModePrv = mode;
+            ImGui::SetKeyboardFocusHere();
+        }
+        if (*menu.mStart != start) {
+            *menu.mStart = start;
+            *menu.mStage = *menu.mPath = *menu.mPhase = *menu.mChapter = *menu.mSection = 0;
+            *menu.mDlg = false;
+        }
+        menu.State(2);
+        menu.PracticeMenu();
+        if (!route && *menu.mMode && *menu.mStart != 3) {
+            constexpr const char* ranks[] { "Easy", "Normal", "Hard", "Lunatic" };
+            ImGui::Combo(S(TH_DIFFICULTY), &menu.mDiffculty, ranks, 4);
+        }
+        thPracParam.Reset();
+        menu.ReadPractice();
+        const auto& p = thPracParam;
+        const int32_t values[] { *menu.mStart, *menu.mStart == 3 ? 4 : menu.mDiffculty,
+            p.mode, p.stage, p.section, p.phase, p.dlg, int32_t(p.score / 10),
+            p.motivation, p.perfect_freeze, p.ice_power, p.ice_area };
+        std::copy(std::begin(values), std::end(values), result);
+        thPracParam = saved;
+    }
+
+    unsigned THGuiTools(unsigned mask)
+    {
+        auto& overlay = THOverlay::singleton();
+        Gui::GuiHotKey* keys[] { &overlay.mMuteki, &overlay.mInfLives, &overlay.mInfBombs,
+            &overlay.mInfPower, &overlay.mTimeLock, &overlay.mAutoBomb, &overlay.mElBgm, &overlay.mInGameInfo };
+        for (unsigned i = 0; i < std::size(keys); ++i) keys[i]->Toggle(mask & (1u << i));
+        overlay.OnContentUpdate();
+        unsigned next = 0;
+        for (unsigned i = 0; i < std::size(keys); ++i) if (**keys[i]) next |= 1u << i;
+        return next;
+    }
+
+    void THGuiInfo(int misses, int bombs)
+    {
+        auto& info = TH128InGameInfo::singleton();
+        info.mMissCount = misses;
+        info.mBombCount = bombs;
+        info.OnContentUpdate();
+        ImGui::Columns(1);
+    }
+
+    bool THGuiSpeed(int* values, bool reset)
+    {
+        auto& adv = THAdvOptWnd::singleton();
+        auto& ctx = adv.mOptCtx;
+        ctx.fps = values[0];
+        ctx.fps_replay_slow = values[1];
+        ctx.fps_replay_fast = values[2] * 60;
+        ctx.freeSpeed = values[3] != 0;
+        ctx.refreshSpeed = reset;
+        if (!GameFPSOpt(ctx)) return false;
+        adv.FpsSet();
+        values[0] = ctx.fps;
+        values[1] = ctx.fps_replay_slow;
+        values[2] = ctx.fps_replay_fast / 60;
+        values[3] = ctx.freeSpeed;
+        return true;
+    }
+}
+#endif
 }

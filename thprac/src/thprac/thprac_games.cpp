@@ -1,10 +1,16 @@
+#include <cstring>
 #ifdef THPRAC_PORTABLE
 #include <array>
-#include "Renderer.hpp"
 #include "thprac_gui_impl_win32.h"
+#include <SDL3/SDL.h>
+#if !defined(THPRAC_DRAW_DATA)
+#include "Renderer.hpp"
 #include "backends/imgui_impl_opengl3.h"
 #include <eagler/presentation/SdlGameViewport.hpp>
+#endif
+#if !defined(THPRAC_DRAW_DATA) || (defined(THPRAC_DRAW_TEXTURES) && !defined(THPRAC_BACKEND_TEXTURES))
 #include "third_party/stb_image.h"
+#endif
 #include "thprac_utils.h"
 #include "thprac_version.h"
 #include "thprac_launcher_tools.h"
@@ -13,7 +19,6 @@
 #include <cfloat>
 #include <deque>
 #include <filesystem>
-#include <cstring>
 #endif
 #include "thprac_games.h"
 #include "thprac_launcher_cfg.h"
@@ -184,11 +189,58 @@ HANDLE thcrap_tsa_dll;
 
 #pragma endregion
 
-#else
+#elif !defined(THPRAC_DRAW_DATA) || (defined(THPRAC_DRAW_TEXTURES) && !defined(THPRAC_BACKEND_TEXTURES))
+#ifndef THPRAC_DRAW_TEXTURES
+template<class Renderer>
+static GLuint UploadImage(Renderer& renderer, int width, int height, const unsigned char* pixels)
+{
+    if constexpr (requires { renderer.create_imgui_texture(width, height, pixels); })
+        return renderer.create_imgui_texture(width, height, pixels);
+
+    // Preserve the binding cached by renderers without a dedicated ImGui upload path.
+    renderer.flush();
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    if (!texture) return 0;
+    GLint binding, alignment;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+    glBindTexture(GL_TEXTURE_2D, binding);
+    return texture;
+}
+
+template<class Renderer>
+static void DeleteImage(Renderer& renderer, GLuint texture)
+{
+    if constexpr (requires { renderer.release_imgui_texture(texture); }) {
+        renderer.release_imgui_texture(texture);
+    } else {
+        renderer.flush();
+        glDeleteTextures(1, &texture);
+    }
+}
+
+void ReleaseImage(ImTextureID image)
+{
+    if (auto* renderer = touhou::sdl::current())
+        DeleteImage(*renderer, GLuint(reinterpret_cast<uintptr_t>(image)));
+}
+#endif
+
 ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut)
 {
+#ifndef THPRAC_DRAW_TEXTURES
     auto* renderer = touhou::sdl::current();
     if (!renderer) return nullptr;
+#endif
     int w, h;
     size_t size = 0;
     auto* file = fileName ? static_cast<unsigned char*>(SDL_LoadFile(fileName, &size)) : nullptr;
@@ -197,10 +249,22 @@ ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t
     if (!image && srcData && srcSz <= INT_MAX)
         image = stbi_load_from_memory(srcData, int(srcSz), &w, &h, nullptr, 4);
     if (!image) return nullptr;
-    auto texture = renderer->create_imgui_texture(w, h, image);
+#ifdef THPRAC_DRAW_TEXTURES
+    static unsigned serial = 0;
+    if (sizeOut) *sizeOut = {float(w), float(h)};
+    return new DrawImage{w, h, image, ++serial};
+}
+void ReleaseImage(ImTextureID texture)
+{
+    auto* image = static_cast<DrawImage*>(texture);
+    stbi_image_free(image->pixels);
+    delete image;
+#else
+    auto texture = UploadImage(*renderer, w, h, image);
     stbi_image_free(image);
     if (sizeOut && texture) *sizeOut = {float(w), float(h)};
     return reinterpret_cast<ImTextureID>(uintptr_t(texture));
+#endif
 }
 #endif
 
@@ -326,12 +390,17 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
         Gui::LocaleCreateFont(io.DisplaySize.x * 0.025f);
     }
 #else
+#if defined(THPRAC_DRAW_DATA) && !defined(THPRAC_640X480)
+    io.DisplaySize = { 1280.0f, 960.0f };
+#else
     io.DisplaySize = { 640.0f, 480.0f };
+#endif
     if (!Gui::LocaleCreateFont(io.DisplaySize.x * 0.025f)) return false;
 #endif
 
     ::ImGui::StyleColorsDark();
 
+#if !defined(THPRAC_DRAW_DATA)
     LauncherSettingGet("force_render_cursor", g_cursor_opt.forceRenderCursor);
     g_cursor_opt.alwaysRenderCursor = false;
     if (g_cursor_opt.forceRenderCursor) {
@@ -366,6 +435,7 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
 
     }
 
+#endif
     if (g_cursor_opt.forceRenderCursor && g_cursor_opt.alwaysRenderCursor) {
         io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
 #ifndef THPRAC_PORTABLE
@@ -437,12 +507,15 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
            
         }
 
+#endif
         LauncherSettingGet("pauseBGM_06", g_adv_igi_options.th06_pauseBGM);
+        g_adv_igi_options.th06_autoname = false;
+        g_adv_igi_options.th06_autoname_name[0] = '\0';
         LauncherSettingGet("autoInputName_06", g_adv_igi_options.th06_autoname);
         std::string name06 = "";
         LauncherSettingGet("autoName_06", name06);
         if (name06.size() >= 1 && name06.size() <= 9) {
-            strcpy_s(g_adv_igi_options.th06_autoname_name, name06.c_str());
+            std::memcpy(g_adv_igi_options.th06_autoname_name, name06.c_str(), name06.size() + 1);
             static std::string allowed = ".,:;~@+-/*=%(){}[]<>#!?'\"$ ";
             for (int i = 0; i < std::ssize(name06); i++)
             {
@@ -465,7 +538,6 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
             }
         }
 
-#endif
         LauncherSettingGet("always_save_score_hist_07", g_adv_igi_options.th07_save_score_always);
 
         LauncherSettingGet("forceLS_08", g_adv_igi_options.th08_forceLS);
@@ -612,7 +684,9 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
 #endif
     }
     io.IniFilename = nullptr;
-#ifdef THPRAC_PORTABLE
+#ifdef THPRAC_DRAW_DATA
+    return io.Fonts->IsBuilt();
+#elif defined(THPRAC_PORTABLE)
     return ImGui_ImplOpenGL3_Init("#version 300 es");
 #endif
 }
@@ -632,7 +706,9 @@ void GameGuiBegin(game_gui_impl impl, bool game_nav)
         Gui::GuiNavFocus::GlobalDisable(true);
     }
 #ifdef THPRAC_PORTABLE
+#if !defined(THPRAC_DRAW_DATA)
     ImGui_ImplOpenGL3_NewFrame();
+#endif
     Gui::ImplWin32NewFrame();
     ::ImGui::NewFrame();
     // A held or just-released pointer must finish its drag before navigation changes focus.
@@ -657,13 +733,10 @@ void GameGuiBegin(game_gui_impl impl, bool game_nav)
     GameGuiProgress = 1;
 }
 
-#ifdef THPRAC_PORTABLE
+#if defined(THPRAC_PORTABLE) && !defined(THPRAC_DRAW_DATA)
 void ReleaseCursor()
 {
-    if (g_cursor_opt.customCursor) {
-        if (auto* renderer = touhou::sdl::current())
-            renderer->release_imgui_texture(uint32_t(reinterpret_cast<uintptr_t>(g_cursor_opt.customCursor)));
-    }
+    if (g_cursor_opt.customCursor) ReleaseImage(g_cursor_opt.customCursor);
     if (g_cursor_opt.hidSystemCursor) SDL_ShowCursor();
     g_cursor_opt = {};
 }
@@ -702,6 +775,7 @@ void GameGuiEnd(bool draw_cursor)
 {
     if (GameGuiProgress != 1)
         return;
+#if !defined(THPRAC_DRAW_DATA)
 #ifdef THPRAC_PORTABLE
     ImGui::GetIO().MouseDrawCursor = false;
     const bool fullscreen = (SDL_GetWindowFlags(SDL_GL_GetCurrentWindow()) & SDL_WINDOW_FULLSCREEN) != 0;
@@ -726,6 +800,7 @@ void GameGuiEnd(bool draw_cursor)
 #endif
 
     // Locale Change
+#endif
     if (!ImGui::IsAnyItemActive()) {
         if (!g_input_opt.disable_locale_change_hotkey) {
             if (Gui::GetChordPressedDuration(Gui::GetLanguageChord()) > 0) {
@@ -745,15 +820,24 @@ void GameGuiEnd(bool draw_cursor)
 
 void GameGuiRender(game_gui_impl impl)
 {
-    if (GameGuiProgress != 2)
-        return;
-#ifdef THPRAC_PORTABLE
+#if defined(THPRAC_PORTABLE) && !defined(THPRAC_DRAW_DATA)
+    // Interpolation can present the same completed frame without polling input again.
+    if (GameGuiProgress != 2 && (GameGuiProgress != 0 || !ImGui::GetDrawData())) return;
+#else
+    if (GameGuiProgress != 2) return;
+#endif
+#ifdef THPRAC_DRAW_DATA
+    ::ImGui::Render();
+#elif defined(THPRAC_PORTABLE)
     auto& io = ::ImGui::GetIO();
     const auto view = eagler::presentation::SdlGameViewport(SDL_GL_GetCurrentWindow());
+    if (view.width <= 0 || view.height <= 0 || io.DisplaySize.x <= 0 || io.DisplaySize.y <= 0) return;
     io.DisplayFramebufferScale = { view.width / io.DisplaySize.x, view.height / io.DisplaySize.y };
-    ::ImGui::Render();
+    if (GameGuiProgress == 2) ::ImGui::Render();
     // GL draws into the whole window. Offset the vertex projection and the clip rectangles together.
     auto* data = ::ImGui::GetDrawData();
+    if (!data) return;
+    data->FramebufferScale = io.DisplayFramebufferScale;
     const auto pos = data->DisplayPos, size = data->DisplaySize, scale = data->FramebufferScale;
     data->DisplayPos = { -view.x / scale.x, -view.y / scale.y };
     data->DisplaySize = { view.drawableWidth / scale.x, view.drawableHeight / scale.y };
@@ -938,8 +1022,8 @@ void InitHook(int ver)
                 g_input_opt.is_th128 = (ver == 128);
                 LauncherSettingGet("auto_shoot_key", g_input_opt.shoot_key_DIK);
                 bool has_this_key = false;
-                for (int i = 0; i < ARRAYSIZE(keyBindDefine); i++) {
-                    if (keyBindDefine[i].dik == g_input_opt.shoot_key_DIK) {
+                for (const auto& binding : keyBindDefine) {
+                    if (binding.dik == g_input_opt.shoot_key_DIK) {
                         has_this_key = true;
                         break;
                     }
@@ -1030,6 +1114,7 @@ void CalcFileHash(const wchar_t* file_name, uint64_t hash[2])
 }
 
 
+#endif
 int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHelperCallback* callback)
 {
     static bool isDebugAccActive = false;
@@ -1083,7 +1168,6 @@ int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHel
     return res;
 }
 
-#endif
 bool GameFPSOpt(adv_opt_ctx& ctx, bool replay)
 {
     static char tmpStr[32] {};
@@ -1097,6 +1181,13 @@ bool GameFPSOpt(adv_opt_ctx& ctx, bool replay)
     bool clickedApply = false;
     const char* fpsMultiplierStr;
 
+#ifdef THPRAC_PORTABLE
+    if (ctx.refreshSpeed) {
+        ctx.refreshSpeed = false;
+        fps = fpsMultiplier = 0;
+        canFpsChangeFreely = ctx.freeSpeed;
+    }
+#endif
     if (fps == 0) {
         if (ctx.fps_status == 1) {
             fpsStatic = fps = 60;
@@ -1236,6 +1327,9 @@ bool GameFPSOpt(adv_opt_ctx& ctx, bool replay)
     BGMPitchChanger();
 #endif
 
+#ifdef THPRAC_PORTABLE
+    if (clickedApply) ctx.freeSpeed = canFpsChangeFreely;
+#endif
     return clickedApply;
 }
 
@@ -1445,9 +1539,68 @@ void InGameReactionTestOpt()
 #pragma region Replay System
 
 #ifdef THPRAC_PORTABLE
+namespace {
+struct LegacyReplay {
+    size_t header, key, encrypted;
+};
+
+LegacyReplay LegacyFormat(std::span<const uint8_t> file)
+{
+    if (file.size() >= 4) {
+        if (!std::memcmp(file.data(), "T6RP", 4)) return {0x50, 14, 15};
+        if (!std::memcmp(file.data(), "T7RP", 4)) return {0x54, 13, 16};
+    }
+    return {};
+}
+
+// Both writers append the terminating NUL, then pad the block to four bytes.
+// A USER chain can start at an unaligned file offset.
+bool DecodePracticeText(const uint8_t* bytes, size_t length, std::string& param)
+{
+    if (!length || length % 4) return false;
+    const auto* text = reinterpret_cast<const char*>(bytes);
+    const auto size = strnlen(text, length);
+    if (!size || size == length || length - size > 4 ||
+        !std::all_of(text + size, text + length, [](char c) { return c == 0; }))
+        return false;
+    param.assign(text, size);
+    return true;
+}
+
+// The trailer itself is unencrypted. The game's checksum still runs through
+// it with the same key progression as the rest of the encrypted payload.
+uint32_t LegacyChecksum(std::span<const uint8_t> file, LegacyReplay format)
+{
+    uint32_t checksum = 0x3f000318;
+    uint8_t key = file[format.key];
+    for (size_t i = format.key; i < format.encrypted; ++i) checksum += file[i];
+    for (size_t i = format.encrypted; i < file.size(); ++i) {
+        checksum += uint8_t(file[i] - key);
+        key += 7;
+    }
+    return checksum;
+}
+}
+
 bool ReplaySaveParam(std::vector<uint8_t>& file, const std::string& param, size_t fileLimit)
 {
-    if (param.empty() || param.size() > UINT32_MAX - 16) return false;
+    if (param.empty() || param.size() > UINT32_MAX - 16 || param.find('\0') != std::string::npos)
+        return false;
+    if (auto format = LegacyFormat(file); format.header) {
+        const auto start = file.size();
+        const auto length = uint32_t((param.size() + 4) & ~size_t(3));
+        const auto extra = length + 8;
+        if (start < format.header || start > fileLimit || extra > fileLimit - start ||
+            extra > file.max_size() - start) return false;
+        file.resize(start + extra, 0);
+        auto* trailer = file.data() + start;
+        std::memcpy(trailer, param.data(), param.size());
+        std::memcpy(trailer + length, &length, 4);
+        std::memcpy(trailer + length + 4, "PRAC", 4);
+        const auto checksum = LegacyChecksum(file, format);
+        std::memcpy(file.data() + 8, &checksum, 4);
+        return true;
+    }
 #else
 bool ReplaySaveParam(const wchar_t* rep_path, const std::string& param)
 {
@@ -1532,9 +1685,19 @@ bool ReplaySaveParam(const wchar_t* rep_path, const std::string& param)
 }
 
 #ifdef THPRAC_PORTABLE
-bool ReplayLoadParam(const std::vector<uint8_t>& file, std::string& param)
+bool ReplayLoadParam(std::span<const uint8_t> file, std::string& param)
 {
     if (file.size() < 16) return false;
+    if (auto format = LegacyFormat(file); format.header) {
+        const auto end = file.size();
+        if (end < format.header + 8 || std::memcmp(file.data() + end - 4, "PRAC", 4)) return false;
+        uint32_t length, checksum;
+        std::memcpy(&length, file.data() + end - 8, 4);
+        std::memcpy(&checksum, file.data() + 8, 4);
+        if (!length || length % 4 || length > end - 8 - format.header ||
+            checksum != LegacyChecksum(file, format)) return false;
+        return DecodePracticeText(file.data() + end - 8 - length, length, param);
+    }
 #else
 bool ReplayLoadParam(const wchar_t* rep_path, std::string& param)
 {
@@ -1602,11 +1765,7 @@ bool ReplayLoadParam(const wchar_t* rep_path, std::string& param)
                     if (memcmp(&userMagic, "USER", 4)) break;
                     if (!memcmp(&userNo, "PRAC", 4)) {
 #ifdef THPRAC_PORTABLE
-                        const auto* buf = reinterpret_cast<const char*>(file.data() + pos + 12);
-                        const auto size = strnlen(buf, userLength - 12);
-                        if (!size) break;
-                        param.assign(buf, size);
-                        return true;
+                        return DecodePracticeText(file.data() + pos + 12, userLength - 12, param);
 #else
                         char* buf = (char*)malloc(userLength - 12 + 1);
                         if (!buf)
@@ -1755,6 +1914,29 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 
 #pragma region Virtual File System
 
+#ifdef THPRAC_PORTABLE
+void VFile::Write(const char* data)
+{
+    if (!data) {
+        valid = false;
+        return;
+    }
+    Write(data, std::strlen(data));
+}
+void VFile::Write(const void* data, size_t length)
+{
+    if (!CanTransfer(data, length)) return;
+    if (writes) writes->push_back({mBuffer, mPos, length, writingField});
+    std::memmove(mBuffer + mPos, data, length);
+    mPos += length;
+}
+void VFile::Read(void* buffer, unsigned int length)
+{
+    if (!CanTransfer(buffer, length)) return;
+    std::memmove(buffer, mBuffer + mPos, length);
+    mPos += length;
+}
+#else
 void VFile::Write(const char* data)
 {
     unsigned int i = 0;
@@ -1784,6 +1966,7 @@ void VFile::Read(void* buffer, unsigned int length)
     }
     mPos += length;
 }
+#endif
 #pragma endregion
 
 
@@ -1927,6 +2110,8 @@ bool GameState_Assert(bool cond)
 }
 #pragma endregion
 
+#endif
+
 #pragma region Config Codes
 
 bool ValidateConfigCode(const char* input, size_t length)
@@ -1948,5 +2133,4 @@ bool ValidateConfigCode(const char* input, size_t length)
 
 #pragma endregion
 
-#endif
 }

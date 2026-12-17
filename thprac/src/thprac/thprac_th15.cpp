@@ -8,9 +8,16 @@
 #include "SpellDraw.hpp"
 #include "TitlePracticeMenu.hpp"
 #include "portable/th15/direct_hooks.hpp"
+#include "portable/sdl.hpp"
+#include <type_traits>
 #include "thprac_games.h"
 #include "thprac_version.h"
 #include <utility>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#elif defined(EAGLER_NATIVE_TOUCH)
+#include <eagler/input/NativeTouch.hpp>
+#endif
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
@@ -82,24 +89,34 @@ namespace TH15 {
             if (!param.IsObject()) return false;
 
             ForceJsonValue(game, "th15");
-            GetJsonValue(mode);
-            GetJsonValue(stage);
-            GetJsonValue(section);
-            GetJsonValue(phase);
+            // Validate before narrowing numeric values from untrusted replay data.
+            if (!param.HasMember("mode") || !param.HasMember("stage")) return false;
+            auto integer = [&](const char* key, auto& out, int64_t max) {
+                if (!param.HasMember(key)) return true;
+                const auto& value = param[key];
+                if (!value.IsInt64() || value.GetInt64() < 0 || value.GetInt64() > max) return false;
+                out = static_cast<std::remove_reference_t<decltype(out)>>(value.GetInt64());
+                return true;
+            };
+            auto real = [&](const char* key, float& out, float min, float max) {
+                if (!param.HasMember(key)) return true;
+                const auto& value = param[key];
+                if (!value.IsNumber() || value.GetDouble() < min || value.GetDouble() > max) return false;
+                out = static_cast<float>(value.GetDouble());
+                return true;
+            };
+            if (!integer("mode", mode, 1) || mode != 1 ||
+                !integer("stage", stage, std::size(th_sections_cba) - 1) ||
+                !integer("section", section, INT32_MAX) || !integer("phase", phase, INT32_MAX) ||
+                !integer("score", score, 9999999990) || !integer("life", life, 8) ||
+                !integer("life_fragment", life_fragment, stage == 6 ? 5 : 3) || !integer("bomb", bomb, 8) ||
+                !integer("bomb_fragment", bomb_fragment, 4) || !integer("power", power, 400) ||
+                !integer("value", value, 999990) || !integer("graze", graze, 999999) ||
+                !integer("reisen_shield", reisen_shield, 3) ||
+                !real("doremy_normal_1_phase", doremy_normal_1_phase, -std::numbers::pi_v<float>, std::numbers::pi_v<float>) ||
+                !real("enhanced_para", enhanced_para, 0, 1)) return false;
+            if (param.HasMember("dlg") && !param["dlg"].IsBool()) return false;
             GetJsonValueEx(dlg, Bool);
-
-            GetJsonValue(score);
-            GetJsonValue(life);
-            GetJsonValue(life_fragment);
-            GetJsonValue(bomb);
-            GetJsonValue(bomb_fragment);
-            GetJsonValue(power);
-            GetJsonValue(value);
-            GetJsonValue(graze);
-            GetJsonValue(doremy_normal_1_phase);
-            GetJsonValue(enhanced_para);
-            GetJsonValue(reisen_shield);
-
             return true;
         }
         std::string GetJson()
@@ -236,7 +253,10 @@ namespace TH15 {
         }
         const th_glossary_t* SpellPhase()
         {
-            auto section = CalcSection();
+            return SpellPhase(CalcSection(), mDiffculty);
+        }
+        static const th_glossary_t* SpellPhase(int section, int difficulty)
+        {
             switch (section)
             {
             default:
@@ -262,7 +282,7 @@ namespace TH15 {
             case TH15_ST6_BOSS4:
                 return TH_SPELL_PHASE1;
             case TH15_ST6_BOSS6:
-                if (mDiffculty>=2)
+                if (difficulty >= 2)
                     return TH15_ST6_BOSS6_PHASE;
                 return nullptr;
             case TH15_ST5_BOSS4:
@@ -463,28 +483,37 @@ namespace TH15 {
 
         void CheckReplay(const std::vector<uint8_t>& bytes)
         {
+            mParamStatus = false;
+            mRepParam.Reset();
+            THPracParam candidate{};
             std::string param;
-            uint32_t start = 0;
-            if (bytes.size() >= 0x24 && !std::memcmp(bytes.data(), "t15r", 4))
-                std::memcpy(&start, bytes.data() + 12, sizeof(start));
-            if (start < 0x24 || !ReplayLoadParam(bytes, param) || !mRepParam.ReadJson(param)) {
-                mRepParam.Reset();
-                return;
-            }
-            // Only apply offsets belonging to the replay's stage script.
-            const auto stage = static_cast<unsigned>(mRepParam.stage);
-            if (stage >= std::size(th_sections_cba)) return;
-            const int id = mRepParam.section;
+            if (bytes.size() < 0x24 || std::memcmp(bytes.data(), "t15r", 4)) return;
+            uint32_t start, packed;
+            std::memcpy(&start, bytes.data() + 12, sizeof(start));
+            std::memcpy(&packed, bytes.data() + 0x1c, sizeof(packed));
+            if (packed > bytes.size() - 0x24 || start != 0x24u + packed ||
+                !ReplayLoadParam(bytes, param) || !candidate.ReadJson(param)) return;
+            const auto stage = candidate.stage;
+            const int id = candidate.section;
             if (id >= 10000) {
                 const auto& counts = THGuiPrac::singleton().mChapterSetup[stage];
-                if (unsigned(id - 10000) / 100 != stage + 1 || id % 100 < 1 || id % 100 > counts[0] + counts[1])
+                if ((id - 10000) / 100 != stage + 1 || id % 100 < 1 || id % 100 > counts[0] + counts[1])
                     return;
             } else if (id) {
-                const auto& groups = th_sections_cba[stage];
-                if (std::none_of(std::begin(groups), std::end(groups), [id](const auto& group) {
+                const auto contains = [id](const auto& groups) {
+                    return std::any_of(std::begin(groups), std::end(groups), [id](const auto& group) {
                         return std::find(std::begin(group), std::end(group), id) != std::end(group);
-                    })) return;
+                    });
+                };
+                if (!contains(th_sections_cba[stage]) && !contains(th_sections_cbt[stage])) return;
             }
+            if (candidate.phase) {
+                const auto* phases = THGuiPrac::SpellPhase(id, game_state->progress.difficulty);
+                if (!phases) return;
+                for (int i = 0; i <= candidate.phase; ++i)
+                    if (!phases[i]) return;
+            }
+            mRepParam = candidate;
             mParamStatus = true;
         }
 
@@ -514,6 +543,19 @@ namespace TH15 {
         bool mParamStatus = false;
         THPracParam mRepParam;
     };
+    bool practice_open()
+    {
+        return g_gameGuiContext && !THGuiPrac::singleton().IsClosed();
+    }
+
+#ifdef EAGLER_NATIVE_TOUCH
+    void touch_state(bool&, bool& enabled, bool& selector)
+    {
+        enabled = g_gameGuiContext != nullptr;
+        selector = practice_open();
+    }
+#endif
+
     class THOverlay : public Gui::GameGuiWnd {
         THOverlay() noexcept
         {
@@ -575,6 +617,23 @@ namespace TH15 {
         }
         virtual void OnPreUpdate() override
         {
+            // A mobile button changes the visibility of the same Backspace menu.
+            // Only consume transitions so a held button cannot undo a keyboard action.
+            bool visible = false;
+#ifdef __EMSCRIPTEN__
+            visible = EM_ASM_INT({
+                const c = Module.eaglerControls;
+                return c?.thpracMobilePanelsEnabled && c?.thpracMobilePanelsVisible ? 1 : 0;
+            });
+#elif defined(EAGLER_NATIVE_TOUCH)
+            visible = eagler::touch::PracticePanelsVisible();
+#endif
+            if (visible != mMobileVisible) {
+                mMobileVisible = visible;
+                mMenu.Toggle(visible);
+                if (visible) Open();
+                else Close();
+            }
             if (mMenu(false) && !ImGui::IsAnyItemActive()) {
                 if (*mMenu) {
                     Open();
@@ -584,6 +643,7 @@ namespace TH15 {
             }
         }
 
+        bool mMobileVisible = false;
         Gui::GuiHotKeyChord mMenu { "ModMenuToggle", "BACKSPACE", Gui::GetBackspaceMenuChord() };
     public:
         Gui::GuiHotKey mMuteki { TH_MUTEKI, "F1", VK_F1 };
@@ -694,23 +754,23 @@ namespace TH15 {
                 auto diff_pl_sz = ImGui::CalcTextSize(diff_pl.c_str());
 
                 ImGui::SetCursorPosX(ImGui::GetWindowSize().x * 0.5f - diff_pl_sz.x * 0.5f);
-                ImGui::Text(diff_pl.c_str());
+                ImGui::TextUnformatted(diff_pl.c_str());
 
                 const int cur_stage = progress.stage, tot_re = progress.stage_deaths[0], cur_re = progress.chapter_deaths;
                 const int* stage_re = progress.stage_deaths.data() + 2;
                 ImGui::Columns(2);
                 if (g_adv_igi_options.th15_showShootingDownRate) {
                     const int cur_killed = battle.enemy_world.chapter_defeated, tot_enm = battle.enemy_world.chapter_total, graze = battle.score.graze_chapter;
-                    ImGui::Text(S(THPRAC_INGAMEINFO_TH15_SHOOTING_DOWN_RATE));
+                    ImGui::TextUnformatted(S(THPRAC_INGAMEINFO_TH15_SHOOTING_DOWN_RATE));
                     ImGui::NextColumn();
                     ImGui::Text("%2.1f%%(%d/%d)", tot_enm == 0 ? 0.0f : (float)cur_killed / (float)tot_enm * 100.0f, cur_killed, tot_enm);
                     ImGui::NextColumn();
-                    ImGui::Text(S(THPRAC_INGAMEINFO_TH15_PRODUCT));
+                    ImGui::TextUnformatted(S(THPRAC_INGAMEINFO_TH15_PRODUCT));
                     ImGui::NextColumn();
                     ImGui::Text("%2.1f", tot_enm == 0 ? 0.0f : (float)cur_killed / (float)tot_enm * (float)graze);
                     ImGui::NextColumn();
                 }
-                ImGui::Text(S(THPRAC_INGAMEINFO_15_RE_TIMES));
+                ImGui::TextUnformatted(S(THPRAC_INGAMEINFO_15_RE_TIMES));
                 ImGui::NextColumn();
                 ImGui::Text("%d / %d", cur_re, tot_re);
                 ImGui::NextColumn();
@@ -733,20 +793,20 @@ namespace TH15 {
                 auto diff_pl_sz = ImGui::CalcTextSize(diff_pl.c_str());
 
                 ImGui::SetCursorPosX(ImGui::GetWindowSize().x * 0.5f - diff_pl_sz.x * 0.5f);
-                ImGui::Text(diff_pl.c_str());
+                ImGui::TextUnformatted(diff_pl.c_str());
 
                 ImGui::Columns(2);
-                ImGui::Text(S(THPRAC_INGAMEINFO_MISS_COUNT));ImGui::NextColumn();ImGui::Text("%8d",mMissCount);
+                ImGui::TextUnformatted(S(THPRAC_INGAMEINFO_MISS_COUNT));ImGui::NextColumn();ImGui::Text("%8d",mMissCount);
                 ImGui::NextColumn();
-                ImGui::Text(S(THPRAC_INGAMEINFO_BOMB_COUNT));ImGui::NextColumn();ImGui::Text("%8d",mBombCount);
+                ImGui::TextUnformatted(S(THPRAC_INGAMEINFO_BOMB_COUNT));ImGui::NextColumn();ImGui::Text("%8d",mBombCount);
                 ImGui::NextColumn();
                 if (g_adv_igi_options.th15_showShootingDownRate) {
                     const int cur_killed = battle.enemy_world.chapter_defeated, tot_enm = battle.enemy_world.chapter_total, graze = battle.score.graze_chapter;
-                    ImGui::Text(S(THPRAC_INGAMEINFO_TH15_SHOOTING_DOWN_RATE));
+                    ImGui::TextUnformatted(S(THPRAC_INGAMEINFO_TH15_SHOOTING_DOWN_RATE));
                     ImGui::NextColumn();
                     ImGui::Text("%2.1f%%(%d/%d)", tot_enm == 0 ? 0.0f : (float)cur_killed / (float)tot_enm * 100.0f, cur_killed, tot_enm);
                     ImGui::NextColumn();
-                    ImGui::Text(S(THPRAC_INGAMEINFO_TH15_PRODUCT));
+                    ImGui::TextUnformatted(S(THPRAC_INGAMEINFO_TH15_PRODUCT));
                     ImGui::NextColumn();
                     ImGui::Text("%2.1f", tot_enm == 0 ? 0.0f : (float)cur_killed / (float)tot_enm * (float)graze);
                     ImGui::NextColumn();
@@ -771,7 +831,7 @@ namespace TH15 {
     public:
     };
 
-    MOD_HOOK(th15::draw_spell_card, AFTER_STORE, &th15::HudTextStyle::coordinate_space)
+    MOD_HOOK(th15::draw_spell_card, BEFORE_STORE, &th15::HudTextDraw::style)
     void th15_master_disable1(th15::SpellDrawContext& context)
     {
         if (g_adv_igi_options.disable_master_autoly) context.style.coordinate_space = 0;
@@ -930,12 +990,19 @@ namespace TH15 {
         adv_opt_ctx mOptCtx;
     };
 
+#ifdef __EMSCRIPTEN__
+    double frame_period(double normal)
+    {
+        return frameInterval ? *frameInterval : normal;
+    }
+#else
     void pace(uint64_t& next, uint64_t interval)
     {
         if (frameInterval && next >= interval)
             next = next - interval + uint64_t(*frameInterval * 1000000000);
     }
 
+#endif
     MOD_HOOK(th15::EnemyCommands::execute, AFTER_STORE, &th15::EnemyState::bound_size)
     void th15_bossmovedown(th15::EnemyState& enemy)
     {
@@ -951,10 +1018,13 @@ namespace TH15 {
     MOD_HOOK(th15::SessionCompletion::complete, MODIFY_VARIABLE, "practice", 1)
     bool th15_all_clear_bonus_1(bool practice)
     {
-        return practice && !THAdvOptWnd::singleton().mOptCtx.all_clear_bonus;
+        if (!practice || !THAdvOptWnd::singleton().mOptCtx.all_clear_bonus) return practice;
+        // Only stage practice reaches the bonus paths. Spell practice has its own record.
+        const auto* scene = game_state ? game_state->scene() : nullptr;
+        return !scene || (scene->battle.session.mode_flags & 0x30) != 0x10;
     }
 
-    // 43daac and 43dcb5 meet here after scoring. Extra has its own finish path.
+    // 43daac and 43dcb5 apply the same test immediately after scoring.
     MOD_HOOK(th15::SessionCompletion::finish_main_stage, CANCEL_WITH)
     std::optional<bool> th15_all_clear_bonus_2(th15::SessionCompletion& self)
     {
@@ -963,6 +1033,13 @@ namespace TH15 {
         if (self.player.mode_flags & 0x10)
             return self.check(self.services.finish_practice(), "Practice completion failed");
         return std::nullopt;
+    }
+
+    // Extra completes inline. Finish practice after its award, before record_finish.
+    MOD_HOOK(th15::SessionCompletion::complete, CANCEL_AFTER_CALL, &th15::SessionCompletion::award, 1, 2)
+    std::optional<bool> th15_all_clear_bonus_3(th15::SessionCompletion& self)
+    {
+        return th15_all_clear_bonus_2(self);
     }
 
     MOD_HOOK(th15::TitlePracticeDraw::draw, HANDLED_IF)
@@ -2204,13 +2281,18 @@ namespace TH15 {
         // cross the next entry, whose ordinal must stay stable for existing calls.
         const bool ab = section == TH15_ST8_AB_TEST;
         if (!ab && !extra_end) return true;
-        auto& script = *scripts.files[ab ? 2 : 3];
+        const size_t index = ab ? 2 : 3;
+        if (index >= scripts.files.size()) {
+            error = "Practice ECL file unavailable";
+            return false;
+        }
+        auto& script = *scripts.files[index];
         const size_t begin = ab ? 0x694 : 0x3e8;
         const size_t end = ab ? begin + sizeof(th15_abtest_ecl_file) : extra_end;
         auto& entries = script.subroutines;
         const auto entry = std::find_if(entries.begin(), entries.end(),
             [begin](const auto& sub) { return sub.offset == begin; });
-        if (entry == entries.end() || end > script.bytes.size() ||
+        if (entry == entries.end() || end < begin + 4 || end > script.bytes.size() ||
             std::memcmp(script.bytes.data() + begin, "ECLH", 4)) {
             error = "Practice ECL entry unavailable";
             return false;
@@ -2327,7 +2409,7 @@ namespace TH15 {
                     abtest_rank = S(TH15_AB_TEST_RES_RANK_1);
 
                 ImGui::Text("%s %s", S(TH15_AB_TEST_RES), abtest_rank);
-                ImGui::Text(S(TH15_AB_TEST_RES_DESC));
+                ImGui::TextUnformatted(S(TH15_AB_TEST_RES_DESC));
 
                 ImVec2 p0 = ImGui::GetCursorScreenPos();
                 ImVec2 csz = ImGui::GetContentRegionAvail();
@@ -2663,6 +2745,21 @@ namespace TH15 {
     bool th15_patch_main(th15::PlayerLifeSession& player, th15::ItemScoreState& score, std::string& error)
     {
         if (thPracParam.mode == 1) {
+            if (thPracParam.reisen_shield) {
+                auto& battle = game_state->scene()->battle;
+                auto* bomb = dynamic_cast<th15::BombReisen*>(battle.bomb.get());
+                if (!bomb || !battle.bomb_context || unsigned(thPracParam.reisen_shield) > 3) {
+                    error = "Invalid Reisen shield selection";
+                    return false;
+                }
+                if (!MakeReisenShieldANM(*bomb, *battle.bomb_context, thPracParam.reisen_shield)) {
+                    error = "Cannot initialize Reisen shield";
+                    return false;
+                }
+                player.bomb_state = 1;
+                bomb->age.set(31);
+                bomb->charges = thPracParam.reisen_shield;
+            }
             score.score = int32_t(thPracParam.score / 10);
             player.extra_lives = thPracParam.life;
             player.life_pieces = thPracParam.life_fragment;
@@ -2671,22 +2768,6 @@ namespace TH15 {
             player.power = thPracParam.power;
             score.point_value = thPracParam.value * 100;
             score.graze_total = thPracParam.graze;
-
-            if (thPracParam.reisen_shield) {
-                auto& battle = game_state->scene()->battle;
-                auto* bomb = dynamic_cast<th15::BombReisen*>(battle.bomb.get());
-                if (!bomb || unsigned(thPracParam.reisen_shield) > 3) {
-                    error = "Invalid Reisen shield selection";
-                    return false;
-                }
-                player.bomb_state = 1;
-                bomb->age.set(31);
-                bomb->charges = thPracParam.reisen_shield;
-                if (!MakeReisenShieldANM(*bomb, *battle.bomb_context, thPracParam.reisen_shield)) {
-                    error = "Cannot initialize Reisen shield";
-                    return false;
-                }
-            }
         }
         thPracParam._playLock = true;
         return true;
@@ -2764,11 +2845,19 @@ namespace TH15 {
     //     auto p = ImGui::GetOverlayDrawList();
     //     g_th15_laser_hit_draw_vec.push_back({ posA, posB, posD, posC });
     // }
+    static uint32_t lastGuiFrame;
     MOD_HOOK(touhou::sdl::Renderer::commit, AFTER_STORE, &touhou::sdl::Renderer::pending)
     void th15_update()
     {
+        if (!g_gameGuiContext || !game_state) return;
         auto* saved = ImGui::GetCurrentContext();
         ImGui::SetCurrentContext(g_gameGuiContext);
+        if (lastGuiFrame == game_state->frames && ImGui::GetDrawData()) {
+            // High-refresh presentations reuse the last completed UI frame.
+            ImGui::SetCurrentContext(saved);
+            return;
+        }
+        lastGuiFrame = game_state->frames;
         GameGuiBegin(IMPL_SDL_GL, !THAdvOptWnd::singleton().IsOpen());
 
         // Gui components update
@@ -2827,6 +2916,19 @@ namespace TH15 {
         GameUpdateOuter(p, 15);
 
         bool drawCursor = THAdvOptWnd::StaticUpdate() || THGuiPrac::singleton().IsOpen();
+#ifdef __EMSCRIPTEN__
+        EM_ASM({
+            const open = !!$0;
+            const practice = !!$1;
+            const mobile = !!(Module.eaglerControls?.thpracMobilePanelsEnabled && $2);
+            const state = +open | (+practice << 1) | (+mobile << 2);
+            if ((Module.thpracPanelState || 0) !== state) {
+                Module.thpracPanelState = state;
+                Module.thpracMenuOpen = open;
+                window.dispatchEvent(new CustomEvent("eagler-thprac-menu", {detail: {open, practice, mobile}}));
+            }
+        }, drawCursor || THOverlay::singleton().IsOpen(), THGuiPrac::singleton().IsOpen(), THOverlay::singleton().IsOpen());
+#endif
         GameGuiEnd(drawCursor);
         ImGui::SetCurrentContext(saved);
     }
@@ -2844,6 +2946,7 @@ namespace TH15 {
     MOD_HOOK(touhou::sdl::Renderer::commit, BEFORE_CALL, &SDL_GL_SwapWindow)
     void th15_render()
     {
+        if (!g_gameGuiContext) return;
         auto* saved = ImGui::GetCurrentContext();
         ImGui::SetCurrentContext(g_gameGuiContext);
         GameGuiRender(IMPL_SDL_GL);
@@ -2896,6 +2999,7 @@ namespace TH15 {
     bool THGuiCreate(std::string& error)
     {
         if (g_gameGuiContext) return true;
+        lastGuiFrame = UINT32_MAX;
         auto* saved = ImGui::GetCurrentContext();
         if (!GameGuiInit(Gui::INGAGME_INPUT_GEN2, reinterpret_cast<intptr_t>(&game_input.pressed),
                 reinterpret_cast<intptr_t>(&game_input.repeated))) {
@@ -2912,8 +3016,10 @@ namespace TH15 {
         }
 
         // Gui components creation
-        THGuiPrac::singleton();
-        THGuiRep::singleton();
+        Sdl::enabled = true;
+        THGuiPrac::singleton().State(4);
+        THGuiRep::singleton().State(1);
+        THAdvOptWnd::singleton().Close();
         THOverlay::singleton();
         TH15InGameInfo::singleton();
 

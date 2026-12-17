@@ -1,11 +1,48 @@
 ﻿#include "thprac_games.h"
+#ifdef THPRAC_PORTABLE
+#include "thprac_version.h"
+#include <cstdio>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#include "GameSession.hpp"
+#include "HostPaths.hpp"
+#include "AudioDevice.hpp"
+#include "MusicCatalog.hpp"
+#include "EnemyCommands.hpp"
+#include "EnemyFrame.hpp"
+#include "Stage.hpp"
+#include "hooks.hpp"
+#include "Renderer.hpp"
+#include "portable/sdl.hpp"
+#include "thprac_games_hooks.h"
+#include <filesystem>
+#endif
 #include "thprac_utils.h"
 #include <format>
 #include "thprac_res.h"
 
 
 namespace THPrac {
+#ifdef THPRAC_PORTABLE
+#ifdef _WIN32
+std::wstring LauncherGetDataDir()
+{
+    return std::filesystem::u8path(th11::sdl_host_path("/save")).wstring() + L"\\";
+}
+#else
+std::string LauncherGetDataDir() { return th11::sdl_host_path("/save") + "/"; }
+#endif
+#endif
 namespace TH11 {
+#ifdef THPRAC_PORTABLE
+    static th11::GameSession* game;
+    static uint32_t pressedKeys, repeatedKeys;
+    static bool Playing() { return game && game->battle && game->battle->player; }
+    static bool stage6Std, stage6Anm;
+    static int stageSection;
+    static uint32_t extraScript;
+#else
     struct Player {
         char gap0[0x8bab];
         int32_t marisa_b_formation;
@@ -54,6 +91,7 @@ namespace TH11 {
         GAME_THREAD_PTR = 0x4a8e88,
     };
 
+#endif
     int g_lock_timer = 0;
     bool g_lock_timer_flag = false;
     bool g_fix_rep = false;
@@ -152,7 +190,9 @@ namespace TH11 {
             *mPower = 80;
             *mMode = 1;
             *mValue = 50000;
+#ifndef THPRAC_PORTABLE
             *mSpellCategory = globals->chara * 3 + globals->subshot;
+#endif
 
             SetFade(0.8f, 0.1f);
             SetStyle(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -162,7 +202,11 @@ namespace TH11 {
         SINGLETON(THGuiPrac)
     public:
 
-        __declspec(noinline) void State(int state)
+#ifdef THPRAC_PORTABLE
+        THPRAC_NOINLINE void State(int state, int difficulty, int character, int shot)
+#else
+        THPRAC_NOINLINE void State(int state)
+#endif
         {
             uint32_t mainShot;
             uint32_t subShot;
@@ -171,9 +215,17 @@ namespace TH11 {
             case 0:
                 break;
             case 1:
+#ifdef THPRAC_PORTABLE
+                mDiffculty = difficulty;
+                mainShot = character;
+                subShot = shot;
+                mPlayerType = character * 3 + shot;
+                *mSpellCategory = mPlayerType;
+#else
                 mDiffculty = *((int32_t*)0x4a5720);
                 mainShot = GetMemContent(0x4a8ecc, 0x38);
                 subShot = GetMemContent(0x4a8ecc, 0x3c);
+#endif
                 if (mainShot == 1 && subShot == 0) {
                     if (!isMarisaA) {
                         mPower.SetBound(0, 96);
@@ -281,7 +333,11 @@ namespace TH11 {
         void PracticeMenu()
         {
             static int32_t last_player_type = 0;
+#ifdef THPRAC_PORTABLE
+            int32_t player_type = mPlayerType;
+#else
             int32_t player_type = globals->chara * 3 + globals->subshot;
+#endif
             mMode();
             if (player_type != last_player_type) {
                 last_player_type = player_type;
@@ -289,7 +345,7 @@ namespace TH11 {
                     *mSpellCategory = player_type + 1;
                 }
             }
-             
+
             if (mStage()){
                 *mSection = *mChapter = 0;
                 if (*mMode == 1 && *mStage == 3) {
@@ -313,11 +369,11 @@ namespace TH11 {
                     }
                     if (section == 10000 + 5 * 100 + 4) {
                         static char desc[1024];
-                        sprintf_s(desc, S(TH_11_WAVE_PASSED_DESC), 0, 25, 25, 40);
+                        std::snprintf(desc, sizeof(desc), S(TH_11_WAVE_PASSED_DESC), 0, 25, 25, 40);
                         HelpMarker(desc);
                         ImGui::SameLine();
                         mWavePassed();
-                        
+
                     }
                 }
 
@@ -335,7 +391,11 @@ namespace TH11 {
                 mValue.RoundDown(10);
                 mScore();
                 mScore.RoundDown(10);
+#ifdef THPRAC_PORTABLE
+                if (mPlayerType == 4) {
+#else
                 if (globals->chara == 1 && globals->subshot == 1) {
+#endif
                     mMarisaBFormation();
                 }
             }
@@ -400,12 +460,12 @@ namespace TH11 {
             case 1: // Chapter
                 mChapter.SetBound(1, chapterCounts[0] + chapterCounts[1]);
 
-                if (chapterCounts[1] == 0 && chapterCounts[2] != 0) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_N), *mChapter);
+                if (chapterCounts[1] == 0 && chapterCounts[0] != 0) {
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_N), *mChapter);
                 } else if (*mChapter <= chapterCounts[0]) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_1), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_1), *mChapter);
                 } else {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
                 };
 
                 mChapter(chapterStr);
@@ -459,7 +519,8 @@ namespace TH11 {
             TH_MID_STAGE, TH_END_STAGE, TH_NONSPELL, TH_SPELL, TH_PHASE, TH_CHAPTER,
             TH_LIFE, TH_FAITH, TH_SCORE, TH_POWER, TH_GRAZE, TH11_MARISAB_FORMATION_LABEL };
 
-        int mChapterSetup[7][2] {
+        friend class THGuiRep;
+        static constexpr int mChapterSetup[7][2] {
             { 2, 2 },
             { 2, 2 },
             { 2, 1 },
@@ -471,15 +532,22 @@ namespace TH11 {
 
         float mStep = 10.0;
         int mDiffculty = 0;
+        int mPlayerType = 0;
         bool isMarisaA = false;
     };
     class THGuiRep : public Gui::GameGuiWnd {
-        THGuiRep() noexcept
-        {
-        }
+        THGuiRep() noexcept = default;
         SINGLETON(THGuiRep)
     public:
 
+#ifdef THPRAC_PORTABLE
+        void CheckReplay(std::span<const uint8_t> bytes)
+        {
+            mParamStatus = ReplayLoadParam(bytes, mRepParam, "t11r",
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt, 3);
+            if (!mParamStatus) mRepParam.Reset();
+        }
+#else
         void CheckReplay()
         {
             uint32_t index = GetMemContent(0x4A8ECC, 0x59d4);
@@ -493,9 +561,14 @@ namespace TH11 {
             else
                 mRepParam.Reset();
         }
+#endif
 
         bool mRepStatus = false;
+#ifdef THPRAC_PORTABLE
+        void State(int state, std::span<const uint8_t> bytes = {})
+#else
         void State(int state)
+#endif
         {
             switch (state) {
             case 1:
@@ -504,12 +577,16 @@ namespace TH11 {
                 thPracParam.Reset();
                 break;
             case 2:
+#ifdef THPRAC_PORTABLE
+                CheckReplay(bytes);
+#else
                 CheckReplay();
+#endif
                 break;
             case 3:
                 mRepStatus = true;
                 if (mParamStatus)
-                    memcpy(&thPracParam, &mRepParam, sizeof(THPracParam));
+                    thPracParam = mRepParam;
                 break;
             default:
                 break;
@@ -588,22 +665,39 @@ namespace TH11 {
             }
         }
         Gui::GuiHotKeyChord mMenu { "ModMenuToggle", "BACKSPACE", Gui::GetBackspaceMenuChord() };
+#ifdef THPRAC_PORTABLE
+        Gui::GuiHotKey mMuteki { TH_MUTEKI, "F1", VK_F1 };
+
+        Gui::GuiHotKey mInfPower { TH_INFPOWER, "F3", VK_F3 };
+
+        Gui::GuiHotKey mAutoBomb { TH_AUTOBOMB, "F5", VK_F5 };
+
+    public:
+        Gui::GuiHotKey mInfLives { TH_INFLIVES2, "F2", VK_F2,};
+
+        Gui::GuiHotKey mTimeLock { TH_TIMELOCK, "F4", VK_F4 };
+
+        Gui::GuiHotKey mElBgm { TH_EL_BGM, "F6", VK_F6 };
+        Gui::GuiHotKey mInGameInfo { THPRAC_INGAMEINFO, "F7", VK_F7 };
+
+        Gui::GuiHotKey mEnemyMuteki { TH_ENEMY_MUTEKI, "U", 'U' };
+#else
         HOTKEY_DEFINE(mMuteki, TH_MUTEKI, "F1", VK_F1)
         PATCH_HK(0x432AA4, "01"),
         PATCH_HK(0x431205, "eb"),
         PATCH_HK(0x432ae7, "83c40c9090")
         HOTKEY_ENDDEF();
-        
+
         HOTKEY_DEFINE(mInfPower, TH_INFPOWER, "F3", VK_F3)
         PATCH_HK(0x4311EB, "eb0a"),
         PATCH_HK(0x431298, "eb09"),
         PATCH_HK(0x4312E0, "0f1f4400")
         HOTKEY_ENDDEF();
-       
+
         HOTKEY_DEFINE(mAutoBomb, TH_AUTOBOMB, "F5", VK_F5)
         PATCH_HK(0x431279, "c6")
         HOTKEY_ENDDEF();
-       
+
     public:
         Gui::GuiHotKey mInfLives { TH_INFLIVES2, "F2", VK_F2,};
 
@@ -638,8 +732,9 @@ namespace TH11 {
         PATCH_HK(0x410118, "9090"),
         PATCH_HK(0x410114, "9090")
         HOTKEY_ENDDEF();
+#endif
     };
-    
+
     class TH11InGameInfo : public Gui::GameGuiWnd {
 
         TH11InGameInfo() noexcept
@@ -683,8 +778,14 @@ namespace TH11 {
 
         virtual void OnContentUpdate() override
         {
+#ifdef THPRAC_PORTABLE
+            if (!Playing()) return;
+            int cur_player_type = game->state.character * 3 + game->state.subtype;
+            int diff = game->state.difficulty;
+#else
             byte cur_player_type = globals->chara * 3 + globals->subshot;
             int32_t diff = *((int32_t*)0x4a5720);
+#endif
             auto diff_pl = std::format("{} ({})", S(IGI_DIFF[diff]), S(IGI_PL_11[cur_player_type]));
             auto diff_pl_sz = ImGui::CalcTextSize(diff_pl.c_str());
 
@@ -703,11 +804,19 @@ namespace TH11 {
 
         virtual void OnPreUpdate() override
         {
+#ifdef THPRAC_PORTABLE
+            if (Playing())
+            {
+                GameUpdateInner(11);
+            }
+            if (*(THOverlay::singleton().mInGameInfo) && Playing()) {
+#else
             if (*(DWORD*)(0x4A8EB4))
             {
                 GameUpdateInner(11);
             }
             if (*(THOverlay::singleton().mInGameInfo) && *(DWORD*)(0x4A8EB4)) {
+#endif
                 SetPosRel(450.0f / 640.0f, 175.0f / 480.0f);
                 SetSizeRel(170.0f / 640.0f, 0.0f);
                 Open();
@@ -719,6 +828,11 @@ namespace TH11 {
     public:
     };
 
+#ifdef THPRAC_PORTABLE
+    int g_marisaB_lock_type = 0;
+    bool g_marisaB_lock = false;
+    float g_bossMoveDownRange = BOSS_MOVE_DOWN_RANGE_INIT;
+#else
     EHOOK_ST(th11_all_clear_bonus_1, 0x41eb9a, 7, {
         pCtx->Eip = 0x41ebcc;
     });
@@ -748,7 +862,7 @@ namespace TH11 {
         if (cur_player_type == 4) {
             pCtx->Edx = g_marisaB_lock_type % 5;
         }
-        
+
     });
 
     float g_bossMoveDownRange = BOSS_MOVE_DOWN_RANGE_INIT;
@@ -761,11 +875,24 @@ namespace TH11 {
         *y_range = (y_max - y_min2);
     });
 
+#endif
     class THAdvOptWnd : public Gui::PPGuiWnd {
         SINGLETON(THAdvOptWnd)    
     public:
         bool forceBossMoveDown = false;
     private:
+#ifdef THPRAC_PORTABLE
+        void FpsInit()
+        {
+            mOptCtx.fps_status = 2;
+            mOptCtx.fps_replay_slow = 15;
+            mOptCtx.fps_replay_fast = 480;
+        }
+        void FpsSet()
+        {
+            mOptCtx.fps_dbl = 1.0 / mOptCtx.fps;
+        }
+#else
         void MasterDisableInit()
         {
             th11_master_disable2.Setup();
@@ -819,6 +946,7 @@ namespace TH11 {
             th11_all_clear_bonus_3.Toggle(mOptCtx.all_clear_bonus);
         }
 
+#endif
         THAdvOptWnd() noexcept
         {
             SetWndFlag(ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove);
@@ -833,15 +961,35 @@ namespace TH11 {
 
             OnLocaleChange();
             FpsInit();
+#ifdef THPRAC_PORTABLE
+        }
+
+    public:
+#else
             GameplayInit();
             MasterDisableInit();
             th11_bossmovedown.Setup();
             marisaB_lock.Setup();
             marisaB_lock.Toggle(false);
         }
-        
+
 
     public:
+#endif
+#ifdef THPRAC_PORTABLE
+        void FpsUpd()
+        {
+#ifdef THPRAC_PORTABLE
+            FPSHelper(mOptCtx, THGuiRep::singleton().mRepStatus, true, false,
+                [](int32_t fps) { Sdl::interval = 1.0 / std::max(1, fps); });
+#endif
+        }
+        bool AllClearBonus() const { return mOptCtx.all_clear_bonus; }
+        static void SetHint()
+        {
+            if (game) game->config.bytes[0x22] = g_adv_igi_options.th11_showHint ? 1 : 0;
+        }
+#else
         static void SetHint()
         {
             if (g_adv_igi_options.th11_showHint)
@@ -849,7 +997,8 @@ namespace TH11 {
             else
                 *(byte*)(0x4C3448 + 0x22) = 0;
         }
-        __declspec(noinline) static bool StaticUpdate()
+#endif
+        THPRAC_NOINLINE static bool StaticUpdate()
         {
             auto& advOptWnd = THAdvOptWnd::singleton();
 
@@ -915,9 +1064,13 @@ namespace TH11 {
                 ImGui::SameLine();
                 HelpMarker(S(THPRAC_INGAMEINFO_ADV_DESC2));
 
+#ifdef THPRAC_PORTABLE
+                ImGui::Checkbox(S(TH_BOSS_FORCE_MOVE_DOWN), &forceBossMoveDown);
+#else
                 if (ImGui::Checkbox(S(TH_BOSS_FORCE_MOVE_DOWN), &forceBossMoveDown)) {
                     th11_bossmovedown.Toggle(forceBossMoveDown);
                 }
+#endif
                 ImGui::SameLine();
                 HelpMarker(S(TH_BOSS_FORCE_MOVE_DOWN_DESC));
                 ImGui::SameLine();
@@ -925,16 +1078,24 @@ namespace TH11 {
                 if (ImGui::DragFloat(S(TH_BOSS_FORCE_MOVE_DOWN_RANGE), &g_bossMoveDownRange, 0.002f, 0.0f, 1.0f))
                     g_bossMoveDownRange = std::clamp(g_bossMoveDownRange, 0.0f, 1.0f);
 
+#ifdef THPRAC_PORTABLE
+                ImGui::Checkbox(S(TH_DISABLE_MASTER), &g_adv_igi_options.disable_master_autoly);
+#else
                 if (ImGui::Checkbox(S(TH_DISABLE_MASTER), &g_adv_igi_options.disable_master_autoly)) {
                     th11_master_disable2.Toggle(g_adv_igi_options.disable_master_autoly);
                 }
+#endif
                 ImGui::SameLine();
                 HelpMarker(S(TH_DISABLE_MASTER_DESC));
 
                 { // marisaB
+#ifdef THPRAC_PORTABLE
+                    ImGui::Checkbox(S(TH11_MARISAB_LOCK), &g_marisaB_lock);
+#else
                     if (ImGui::Checkbox(S(TH11_MARISAB_LOCK), &g_marisaB_lock)) {
                         marisaB_lock.Toggle(g_marisaB_lock);
                     }
+#endif
                     ImGui::SameLine();
                     HelpMarker(S(TH11_MARISAB_LOCK_DESC));
                     if (g_marisaB_lock) {
@@ -952,8 +1113,12 @@ namespace TH11 {
                 }
                 ImGui::Checkbox(S(TH_ENABLE_LOCK_TIMER), &g_adv_igi_options.enable_lock_timer_autoly);
 
+#ifdef THPRAC_PORTABLE
+                GameplayOpt(mOptCtx);
+#else
                 if (GameplayOpt(mOptCtx))
                     GameplaySet();
+#endif
                 EndOptGroup();
             }
 
@@ -966,12 +1131,23 @@ namespace TH11 {
         adv_opt_ctx mOptCtx;
     };
 
+#ifdef THPRAC_PORTABLE
+    static void THStage6STD() { stage6Std = true; }
+    static bool THStage6STD(std::vector<uint8_t>& data)
+    {
+        auto* buffer = data.data();
+#else
     void* THStage6STD()
     {
         void* buffer = (void*)GetMemContent(STAGE_PTR, 0x10);
 
+#endif
         VFile std;
+#ifdef THPRAC_PORTABLE
+        std.SetFile(buffer, data.size());
+#else
         std.SetFile(buffer, 999999);
+#endif
         std.SetPos(0x328);
         std << 0 << 0x0010000e << 0 << 2
             << 0 << 0x00140008 << 0xff000000 << 0x44480000 << 0x44960000
@@ -980,20 +1156,39 @@ namespace TH11 {
             << 0x8000 << 0x00100001 << 0x234 << 0
             << 0xffffffff << 0xffffffff << 0xffffffff << 0xffffffff << 0xffffffff;
 
+#ifdef THPRAC_PORTABLE
+        return std.valid;
+#else
         return nullptr;
+#endif
     }
+#ifdef THPRAC_PORTABLE
+    static void THStage6ANM() { stage6Anm = true; }
+    static bool THStage6ANM(std::vector<uint8_t>& data)
+    {
+        auto* buffer = data.data();
+#else
     void* THStage6ANM()
     {
         void* buffer = (void*)GetMemContent(STAGE_PTR, 0x178, 0x108);
 
+#endif
         VFile anm;
+#ifdef THPRAC_PORTABLE
+        anm.SetFile(buffer, data.size());
+#else
         anm.SetFile(buffer, 999999);
+#endif
         anm.SetPos(0x602ac);
         anm << 0x3f800000 << 0x3f800000;
         anm.SetPos(0x602c4);
         anm << 0x3f800000 << 0x3f800000;
 
+#ifdef THPRAC_PORTABLE
+        return anm.valid;
+#else
         return nullptr;
+#endif
     }
 
     void ECLJump(ECLHelper& ecl, unsigned int start, unsigned int dest, int delay = 0, int ecl_time = 0)
@@ -1014,6 +1209,9 @@ namespace TH11 {
             ecl >> ecl_length;
             if (ecl_time == 0x484c4345)
                 break;
+#ifdef THPRAC_PORTABLE
+            if (!ecl.valid || ecl_length < 8) { ecl.valid = false; return; }
+#endif
             if ((ecl_time + delta_time) >= 0)
                 ecl_time += delta_time;
             ecl.SetPos(p);
@@ -1067,7 +1265,7 @@ namespace TH11 {
             break;
         }
     }
-    __declspec(noinline) void THStageWarp(ECLHelper& ecl, int stage, int portion)
+    THPRAC_NOINLINE void THStageWarp(ECLHelper& ecl, int stage, int portion)
     {
         if (stage == 1) {
             switch (portion) {
@@ -1244,7 +1442,7 @@ namespace TH11 {
             }
         }
     }
-    __declspec(noinline) void THPatch(ECLHelper& ecl, th_sections_t section)
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
     {
         auto st3_boss = [&]() {
             constexpr unsigned int st3PreMainSub = 0x14ae8;
@@ -1293,28 +1491,44 @@ namespace TH11 {
                 ECLJump(ecl, 0x10a90, 0x10d8c);
                 ecl << pair{0x10d8c, 0};
                 ECLVoid(ecl, 0x9bc);
-                *(uint32_t*)0x4a5730 = 24;
+    #ifdef THPRAC_PORTABLE
+            stageSection = 24;
+#else
+            *(uint32_t*)0x4a5730 = 24;
+#endif
             }
             break;
         case THPrac::TH11::TH11_ST1_BOSS2:
             ECLJump(ecl, 0x10a90, 0x10d8c);
             ecl << pair{0x10d8c, 0} << pair{0x7dc, 1500};
             ECLVoid(ecl, 0x1fac);
+#ifdef THPRAC_PORTABLE
+            stageSection = 24;
+#else
             *(uint32_t*)0x4a5730 = 24;
+#endif
             break;
         case THPrac::TH11::TH11_ST1_BOSS3:
             ECLJump(ecl, 0x10a90, 0x10d8c);
             ecl << pair{0x10d8c, 0} << pair{0x8e0, (int8_t)0x32};
             ECLTimeFix(ecl, 0x828, -60);
             ECLVoid(ecl, 0x838, 0x1584, 0x1594, 0x15f8);
+#ifdef THPRAC_PORTABLE
+            stageSection = 24;
+#else
             *(uint32_t*)0x4a5730 = 24;
+#endif
             break;
         case THPrac::TH11::TH11_ST1_BOSS4:
             ECLJump(ecl, 0x10a90, 0x10d8c);
             ecl << pair{0x10d8c, 0} << pair{0x8e0, (int8_t)0x32};
             ECLVoid(ecl, 0x838, 0x1584, 0x1594, 0x15f8);
             ecl << pair{0x1298, 1760} << pair{0x2d04, (int16_t)0};
+#ifdef THPRAC_PORTABLE
+            stageSection = 24;
+#else
             *(uint32_t*)0x4a5730 = 24;
+#endif
             break;
         case THPrac::TH11::TH11_ST2_MID1:
             ECLJump(ecl, 0xf1b4, 0xf280);
@@ -1627,6 +1841,12 @@ namespace TH11 {
                 ECLJump(ecl, 0x239C, 0x2A60, 90, 90);
                 ECLJump(ecl, 0x3194, 0x3BC8, 90, 90);
                 break;
+#ifdef THPRAC_PORTABLE
+            case 2:
+            case 3:
+                ECLJump(ecl, 0x20f0, extraScript);
+                break;
+#else
             case 2:
                 {
                 static char MBossCardECLData1[12040];
@@ -1649,6 +1869,7 @@ namespace TH11 {
                 ecl << 0x0 << 0x0018000C << 0x02ff0000 << 0x00000000 << ((DWORD)MBossCardECLData - pECL) << 0;
             }
             break;
+#endif
             }
             ecl << pair{0x1b8, 1500} << pair{0x1f8, 1500};
             ecl.SetPos(0x1284);
@@ -2103,11 +2324,16 @@ namespace TH11 {
             break;
         }
     }
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THSectionPatch(ECLHelper& ecl)
+    {
+#else
     __declspec(noinline) void THSectionPatch()
     {
         ECLHelper ecl;
         ecl.SetBaseAddr((void*)GetMemAddr(0x4a8d7c, 0x64, 0xC));
 
+#endif
         auto section = thPracParam.section;
         if (section >= 10000 && section < 20000) {
             int stage = (section - 10000) / 100;
@@ -2123,17 +2349,24 @@ namespace TH11 {
     {
         if (!thPracParam.mode)
             return 0;
-        else if (thPracParam.section >= 10000)
+        else if (unsigned(thPracParam.section) >= std::size(th_sections_bgm))
             return 0;
         else if (thPracParam.dlg)
             return 0;
         else
             return th_sections_bgm[thPracParam.section];
     }
+#ifdef THPRAC_PORTABLE
+    bool THSaveReplay(std::vector<uint8_t>& bytes, size_t limit)
+    {
+        return ReplaySaveParam(bytes, thPracParam.GetJson(), limit);
+    }
+#else
     void THSaveReplay(char* rep_name)
     {
         ReplaySaveParam(mb_to_utf16(rep_name, 932).c_str(), thPracParam.GetJson());
     }
+#endif
 
     static void RenderLockTimer(ImDrawList* p)
     {
@@ -2150,6 +2383,7 @@ namespace TH11 {
         }
     }
 
+#ifndef THPRAC_PORTABLE
     HOOKSET_DEFINE(THMainHook)
     EHOOK_DY(th11_inf_lives, 0x004327EC,1,{
         if ((*(THOverlay::singleton().mInfLives))) {
@@ -2445,4 +2679,516 @@ void TH11Init()
     EnableAllHooks(TH11::THInitHook);
     InitHook(11,(void*)0x446e3c);
 }
+#else
+    static bool THGuiCreate()
+    {
+        if (g_gameGuiContext) return true;
+        InitHook(11);
+        auto* saved = ImGui::GetCurrentContext();
+        if (!GameGuiInit(Gui::INGAGME_INPUT_GEN2, reinterpret_cast<intptr_t>(&pressedKeys),
+                         reinterpret_cast<intptr_t>(&repeatedKeys))) {
+            ReleaseCursor();
+            ImGui::DestroyContext(g_gameGuiContext);
+            g_gameGuiContext = nullptr;
+            ImGui::SetCurrentContext(saved);
+            SDL_Log("Cannot initialize TH11 practice fonts or renderer");
+            return false;
+        }
+        if (Sdl::locale >= 0) Gui::LocaleSet(static_cast<Gui::locale_t>(Sdl::locale));
+        Gui::MenuChordInitArrays();
+        THGuiPrac::singleton();
+        THGuiRep::singleton();
+        THOverlay::singleton();
+        TH11InGameInfo::singleton();
+        THAdvOptWnd::singleton();
+        if (saved) ImGui::SetCurrentContext(saved);
+        return true;
+    }
+
+
+
+    MOD_HOOK(touhou::sdl::Renderer::commit, AFTER_CALL, &glBlitFramebuffer)
+    void THGuiUpdate()
+    {
+        if (!game || !THGuiCreate()) return;
+        auto* saved = ImGui::GetCurrentContext();
+        ImGui::SetCurrentContext(g_gameGuiContext);
+        GameGuiBegin(IMPL_SDL_GL, !THAdvOptWnd::singleton().IsOpen());
+        THGuiPrac::singleton().Update();
+        THOverlay::singleton().Update();
+        TH11InGameInfo::singleton().Update();
+        THAdvOptWnd::singleton().FpsUpd();
+
+        auto p = ImGui::GetOverlayDrawList();
+        {
+            if (THAdvOptWnd::singleton().forceBossMoveDown) {
+                auto sz = ImGui::CalcTextSize(S(TH_BOSS_FORCE_MOVE_DOWN));
+                p->AddRectFilled({ 120.0f, 0.0f }, { sz.x + 120.0f, sz.y }, 0xFFCCCCCC);
+                p->AddText({ 120.0f, 0.0f }, 0xFFFF0000, S(TH_BOSS_FORCE_MOVE_DOWN));
+            }
+        }
+
+        if (g_adv_igi_options.show_keyboard_monitor && Playing()) {
+            g_adv_igi_options.keyboard_style.size = { 36.0f, 36.0f };
+            KeysHUD(11, { 1280.0f, 0.0f }, { 840.0f, 0.0f }, g_adv_igi_options.keyboard_style);
+        }
+
+        RenderLockTimer(p);
+        GameUpdateOuter(p, 11);
+
+        GameGuiEnd(THAdvOptWnd::StaticUpdate() || THGuiPrac::singleton().IsOpen());
+        GameGuiRender(IMPL_SDL_GL);
+        ImGui::SetCurrentContext(saved);
+    }
+
+
+    MOD_HOOK(th11::GameSession::open_title, HEAD)
+    void th11_param_reset(th11::GameSession& self)
+    {
+        game = &self;
+        thPracParam.Reset();
+        stageSection = 0;
+        if (!g_gameGuiContext) return;
+        THGuiRep::singleton().State(1);
+    }
+
+    MOD_HOOK(th11::TitleMenu::update, HEAD)
+    void th11_input(uint32_t pressed, uint32_t repeat)
+    {
+        pressedKeys = pressed;
+        repeatedKeys = repeat;
+    }
+
+    // The two character layouts place the original list at different x
+    // coordinates. Keep the common title and let the original menu own its
+    // transitions, even while the practice window replaces the stage list.
+    MOD_HOOK(th11::TitleMenu::create, CANCEL_WITH)
+    std::optional<uint32_t> th11_disable_bg_1(const th11::TitleMenu& self, int32_t script)
+    {
+        if (g_gameGuiContext && self.screen == th11::TitleScreen::Practice &&
+            self.substate == 0 && script == 105 + self.selection.character)
+            return 0u;
+        return std::nullopt;
+    }
+
+    MOD_HOOK(th11::TitleMenu::queue_ascii, CANCEL_IF)
+    bool th11_disable_bg_2(const th11::TitleMenu& self)
+    {
+        return g_gameGuiContext && self.screen == th11::TitleScreen::Practice;
+    }
+
+    MOD_HOOK(th11::TitleMenu::practice, CANCEL_IF)
+    bool th11_prac_menu(th11::TitleMenu& self, uint32_t pressed)
+    {
+        if (!g_gameGuiContext) return false;
+        auto& selection = self.selection;
+        auto state = [&](int i) { THGuiPrac::singleton().State(i, selection.difficulty, selection.character, selection.partner); };
+        if (self.substate == 0) {
+            state(1);
+        }
+        if (self.substate != 2) return false;
+        state(2);
+        if (pressed & 0x102) {
+            state(4);
+            self.step(4);
+            self.sounds.push_back(11);
+        } else if (pressed & 0x80001) {
+            state(3);
+            self.cursor.selected = thPracParam.stage;
+            self.step(3);
+            self.sounds.push_back(10);
+            selection.practice_start = 0;
+        }
+        return true;
+    }
+
+    MOD_HOOK(th11::GameSession::begin_replay, BEFORE_CALL, &th11::GameSession::begin)
+    void th11_replay(th11::GameSession& self, const uint8_t* data, uint32_t size)
+    {
+        game = &self;
+        if (!THGuiCreate()) return;
+        auto& rep = THGuiRep::singleton();
+        rep.State(1);
+        rep.State(2, {data, size});
+        rep.State(3);
+    }
+
+    MOD_HOOK(th11::GameSession::begin, HEAD)
+    void th11_game_init(th11::GameSession& self, bool replay, bool practice, uint32_t stage)
+    {
+        game = &self;
+        if (!practice || thPracParam.stage + 1 != stage) thPracParam.Reset();
+        if (!THGuiCreate()) return;
+        auto& info = TH11InGameInfo::singleton();
+        info.mMissCount = info.mBombCount = 0;
+        THAdvOptWnd::SetHint();
+        g_lock_timer = 0;
+        g_lock_timer_flag = false;
+    }
+
+    MOD_HOOK(th11::GameSession::update, MODIFY_CONSTANT, 1800, 1)
+    int th11_disable_demo(int limit) { return 0x7fffffff; }
+
+    MOD_HOOK(th11::GameSession::update, HEAD)
+    void th11_player_state(th11::GameSession& self, const th11::GameSessionInput& input)
+    {
+        game = &self;
+        pressedKeys = input.pressed;
+        repeatedKeys = 0;
+        if (g_adv_igi_options.show_keyboard_monitor) RecordKey(11, input.held);
+    }
+
+    // Keep the verified STD tail. The replacement prefix jumps over its own sentinel.
+    static bool Stage6Background(th11::GameResources& source, th11::StageResources& output)
+    {
+        std::vector<uint8_t> bytes;
+        if (stage6Std) {
+            if (!source.read("stage06.std", bytes) || !THStage6STD(bytes)) return false;
+            uint32_t start;
+            std::memcpy(&start, bytes.data() + 8, sizeof start);
+            if (start != 0x328) return false;
+            std::vector<th11::StageInstruction> instructions;
+            for (size_t pos = start; pos + 8 <= bytes.size();) {
+                th11::StageInstruction ins;
+                std::memcpy(&ins.time, bytes.data() + pos, 4);
+                std::memcpy(&ins.opcode, bytes.data() + pos + 4, 2);
+                std::memcpy(&ins.length, bytes.data() + pos + 6, 2);
+                ins.offset = uint32_t(pos - start);
+                if (ins.time == -1) {
+                    instructions.push_back(ins);
+                    for (auto& tail : output.scene.instructions)
+                        if (tail.offset >= ins.offset + 20) instructions.push_back(tail);
+                    break;
+                }
+                if (ins.length < 8 || ins.length % 4 || size_t(ins.length) > bytes.size() - pos) return false;
+                ins.arguments.resize((ins.length - 8) / 4);
+                std::memcpy(ins.arguments.data(), bytes.data() + pos + 8, ins.length - 8);
+                instructions.push_back(std::move(ins));
+                pos += instructions.back().length;
+            }
+            output.scene.instructions.swap(instructions);
+            if (!output.scene.instruction(0x234)) return false;
+        }
+        if (stage6Anm) {
+            if (!source.read("stage06.anm", bytes) || !THStage6ANM(bytes)) return false;
+            th11::AnmResource patched;
+            if (!patched.open(bytes.data(), uint32_t(bytes.size()))) return false;
+            output.background = std::move(patched);
+        }
+        return true;
+    }
+
+    static bool PatchTimeline(th11::EclProgram& program)
+    {
+        stage6Anm = stage6Std = false;
+        if (thPracParam.section == TH11_ST5_MID3 && (thPracParam.phase == 2 || thPracParam.phase == 3)) {
+            if (program.files.size() < 3) return false;
+            auto& data = program.files[2]->bytes;
+            if (data.size() < 0x2108 || data.size() > UINT32_MAX - sizeof MBossCardECLData) return false;
+            extraScript = uint32_t(data.size());
+            data.insert(data.end(), std::begin(MBossCardECLData), std::end(MBossCardECLData));
+            if (thPracParam.phase == 2) data[extraScript + 16] = 0;
+        }
+        std::vector<std::span<uint8_t>> files;
+        for (auto& file : program.files) files.emplace_back(file->bytes);
+        ECLHelper ecl;
+        ecl.SetBaseAddr(files);
+        THSectionPatch(ecl);
+        return ecl.valid;
+    }
+
+    MOD_HOOK(th11::GameSessionResources::load_stage, REQUIRE_BEFORE_CALL, &th11::StageResourceEffects::prepare)
+    bool th11_patch_main(th11::GameSessionResources& self, th11::GameResources& source,
+        std::unique_ptr<th11::StageResources>& next, uint32_t number)
+    {
+        auto& output = *next;
+        const uint32_t stage = number;
+        auto fail = [&] { self.error = "TH11 practice section outside stage data"; return false; };
+        stageSection = 0;
+        if (thPracParam.mode != 1 || !game || stage != thPracParam.stage + 1) return true;
+        if (thPracParam.section && (!PatchTimeline(output.timeline) ||
+            ((stage6Anm || stage6Std) && !Stage6Background(source, output)))) return fail();
+        if (!game->state.replay) {
+            auto& e = game->economy;
+            e.lives = thPracParam.life;
+            e.life_fragments = thPracParam.life_fragment;
+            e.power = thPracParam.power;
+            e.graze = thPracParam.graze;
+            e.point_value = thPracParam.value * 100;
+            e.score_units = int(thPracParam.score / 10);
+        }
+        thPracParam._playLock = true;
+        return true;
+    }
+
+    MOD_HOOK(th11::GameBattle::initialize, BEFORE_CALL, &th11::PlayerFrame::initialize)
+    void th11_formation(th11::GameBattle& self, int character, int subtype)
+    {
+        self.enemy_commands.stage_section = stageSection;
+        if (character == 1 && subtype == 1 && !self.replaying) {
+            if (thPracParam.mode == 1) self.player->motion.state.weapon_mode = thPracParam.marisa_b_formation;
+            if (g_marisaB_lock) self.player->motion.state.weapon_mode = g_marisaB_lock_type % 5;
+        }
+    }
+
+    MOD_HOOK(th11::PlayerMotion::update, BEFORE_STORE, &th11::PlayerMotionState::weapon_mode)
+    void th11_lock(int& next_mode)
+    {
+        if (g_marisaB_lock) next_mode = g_marisaB_lock_type % 5;
+    }
+
+    MOD_HOOK(th11::ReplayRecorder::save, TAIL)
+    void th11_rep_save(std::vector<uint8_t>& out)
+    {
+        if (thPracParam.mode) THSaveReplay(out, UINT32_MAX);
+    }
+
+    MOD_HOOK(th11::PlayerFrame::hit, HANDLED_IF)
+    bool th11_muteki() { return *THOverlay::singleton().mMuteki; }
+
+    MOD_HOOK(th11::PlayerFrame::die, GUARD_STORE, &th11::GameEconomy::lives)
+    bool th11_inf_lives(th11::PlayerFrame& self)
+    {
+        ++TH11InGameInfo::singleton().mMissCount;
+        return !*THOverlay::singleton().mInfLives ||
+            (g_adv_igi_options.map_inf_life_to_no_continue && self.economy.lives != 0);
+    }
+
+    MOD_HOOK(th11::PlayerFrame::active_frame, GUARD_STORE, &th11::GameEconomy::power)
+    bool th11_bomb() { ++TH11InGameInfo::singleton().mBombCount; return !*THOverlay::singleton().mInfPower; }
+
+    MOD_HOOK(th11::PlayerFrame::update, GUARD_STORE, &th11::GameEconomy::power)
+    bool th11_deathbomb() { return th11_bomb(); }
+
+    MOD_HOOK(th11::PlayerFrame::death_frame, GUARD_STORE, &th11::GameEconomy::power)
+    bool th11_inf_power() { return !*THOverlay::singleton().mInfPower; }
+
+    MOD_HOOK(th11::PlayerFrame::update, CASE, 4)
+    void th11_auto_bomb(th11::PlayerFrame& self)
+    {
+        if (*THOverlay::singleton().mAutoBomb && self.state.state_timer.current <= 7 &&
+            self.input.special_available && !self.input.special_active && self.economy.power >= self.economy.power_step)
+            self.input.movement.held |= 2;
+    }
+
+    MOD_HOOK(th11::enemy_frame, REDIRECT_CALL, &th11::EnemyState::take_damage, 1)
+    int th11_enemy_muteki(th11::EnemyState& e, int damage) noexcept
+    {
+        return *THOverlay::singleton().mEnemyMuteki ? 0 : e.take_damage(damage);
+    }
+
+    MOD_HOOK(th11::enemy_frame, GUARD_RECEIVER, &th11::Timer::tick, &th11::EnemyState::lifetime)
+    bool th11_lock_timer()
+    {
+        g_lock_timer_flag = *THOverlay::singleton().mTimeLock;
+        return !g_lock_timer_flag;
+    }
+
+    MOD_HOOK(th11::enemy_state_command, AFTER_MEMBER_STORE, &th11::EnemyState::clamp_size, &th11::Vec2::y)
+    void th11_bossmovedown(th11::EnemyState& e)
+    {
+        if (!THAdvOptWnd::singleton().forceBossMoveDown) return;
+        const float diff = e.clamp_size.y * g_bossMoveDownRange;
+        e.clamp_center.y += diff * .5f;
+        e.clamp_size.y -= diff;
+    }
+
+    MOD_HOOK(th11::SpellController::update, GUARD_RECEIVER, &th11::Timer::tick, &th11::SpellController::timer)
+    bool th11_spell_time() { return !*THOverlay::singleton().mTimeLock; }
+
+    MOD_HOOK(th11::SpellController::update, GUARD_STORE, &th11::EnemyFrameWorld::spell_bonus)
+    bool th11_spell_bonus() { return !*THOverlay::singleton().mTimeLock; }
+
+    MOD_HOOK(th11::SpellController::queue_text, AFTER_STORE, &th11::AsciiStyle::pass)
+    void th11_master_disable(th11::AsciiStyle& style)
+    {
+        if (g_adv_igi_options.disable_master_autoly) style.pass = 0;
+    }
+
+    MOD_HOOK(th11::EnemyScriptServices::update, HEAD)
+    void th11_mid_wait(th11::EnemyScriptServices& self, float& elapsed)
+    {
+        if (!game || !*THOverlay::singleton().mTimeLock || self.globals.enemy.flags != 20512 || !self.commands.bosses[0]) return;
+        unsigned stage = game->state.stage;
+        if (stage < 4 || stage > 6) return;
+        constexpr float postMidWaits[3] = { -900.f, -1800.f, -1000.f };
+        elapsed = 0.f;
+        for (auto* node = &self.globals.enemy.script_owner->script.threads; node; node = node->next) {
+            if (!node->value) continue;
+            auto& time = node->value->time;
+            if (time == postMidWaits[stage - 4] || (stage == 4 && time == -600.f)) time = -100.f;
+        }
+    }
+
+    MOD_HOOK(th11::StageCompletion::complete, BEFORE_FIELD, &th11::StageCompletionMode::practice)
+    void th11_all_clear(th11::StageCompletion& self)
+    {
+        auto& mode = self.mode;
+        if ((mode.stage == 6 || mode.stage == 7) && (mode.practice || mode.replay_practice) &&
+            THAdvOptWnd::singleton().AllClearBonus()) self.award_final_bonus();
+    }
+
+    MOD_HOOK(th11::stage_script, AFTER_CASE, 3)
+    void th11_rep_st6bg_fix(th11::StageState& s)
+    {
+        if (!g_fix_rep || !game || !game->state.replay || !game->battle || s.stage_number != 6 ||
+            s.script_timer.current || !game->playback.stage(5)) return;
+        const int offset = int(game->battle->frame) - 1;
+        s.script_timer.current = offset;
+        s.script_timer.fractional = float(offset);
+        s.position_interpolation.timer.current = offset;
+        s.position_interpolation.timer.fractional = float(offset);
+    }
+
+    MOD_HOOK(th11::Hud::create, CANCEL_WITH)
+    std::optional<unsigned> th11_disable_logo(uint16_t file)
+    {
+        if (file == 27 && thPracParam.mode && thPracParam.section) return 1;
+        return {};
+    }
+
+    MOD_HOOK_SIG(th11::sdl::AudioDevice::music, bool (th11::sdl::AudioDevice::*)(int), HANDLED_IF)
+    bool th11_bgm(int& track)
+    {
+        static int current = -1;
+        if (game && game->state.stage && g_gameGuiContext && !game->state.demo) {
+            if (track == th11::stage_music(game->state.stage) && THBGMTest())
+                track = th11::stage_music(game->state.stage, true);
+            if (thPracParam.mode && thPracParam.section && !game->state.replay &&
+                *THOverlay::singleton().mElBgm && current >= 0 && (track < 0 || track == current)) return true;
+        }
+        current = track;
+        return false;
+    }
+
+    MOD_HOOK(th11::sdl::AudioDevice::pause_music, CANCEL_IF)
+    bool th11_no_intro(bool paused)
+    {
+        return paused && game && game->state.stage == 6 && game->state.phase == th11::GameSessionPhase::stage &&
+               thPracParam.mode && thPracParam.section;
+    }
+
+    bool practice_open()
+    {
+        return g_gameGuiContext && THGuiPrac::singleton().IsOpen();
+    }
+
+    unsigned practice_windows()
+    {
+        if (!g_gameGuiContext) return 0;
+        return unsigned(THOverlay::singleton().IsOpen()) | (unsigned(TH11InGameInfo::singleton().IsOpen()) << 1)
+             | (unsigned(THAdvOptWnd::singleton().IsOpen()) << 2);
+    }
+
+    const int* practice_tools()
+    {
+        static std::array<int,12> options;
+        const auto& adv = THAdvOptWnd::singleton();
+        const auto& igi = g_adv_igi_options;
+        options = {g_input_opt.disable_xkey, g_input_opt.disable_shiftkey, g_input_opt.disable_zkey,
+            g_input_opt.force_shiftkey, g_fast_re_opt.enable_fast_retry, igi.show_keyboard_monitor,
+            igi.map_inf_life_to_no_continue, adv.forceBossMoveDown, igi.disable_master_autoly, g_marisaB_lock,
+            igi.enable_lock_timer_autoly, adv.AllClearBonus()};
+        return options.data();
+    }
+
+    const double* practice_state(bool pending)
+    {
+        static double values[20];
+        auto& ui = THGuiPrac::singleton();
+        auto& overlay = THOverlay::singleton();
+        auto& info = TH11InGameInfo::singleton();
+        const auto& p = thPracParam;
+        values[0] = pending ? *ui.mMode : p.mode;
+        values[1] = pending ? *ui.mStage : p.stage;
+        values[2] = pending ? ui.CalcSection() : p.section;
+        values[3] = pending ? *ui.mPhase : p.phase;
+        values[4] = pending ? *ui.mDlg : p.dlg;
+        values[5] = pending ? *ui.mLife : p.life;
+        values[6] = pending ? *ui.mLifeFragment : p.life_fragment;
+        values[7] = pending ? *ui.mPower : p.power;
+        values[8] = pending ? *ui.mGraze : p.graze;
+        values[9] = pending ? 0 : p.signal;
+        values[10] = pending ? *ui.mValue : p.value;
+        values[11] = double(pending ? *ui.mScore : p.score);
+        values[12] = pending ? *ui.mMarisaBFormation : p.marisa_b_formation;
+        values[13] = 2;
+        if (pending) {
+            bool position = (values[2] == TH11_ST4_RA2 || values[2] == TH11_ST4_RA_BOSS5) && values[3];
+            values[14] = position ? *ui.mBossX : 0;
+            values[15] = position ? *ui.mBossY : 0;
+            values[16] = values[2] == 10504 ? *ui.mWavePassed : 0;
+            values[17] = 0;
+        } else {
+            values[14] = practice_open();
+            values[15] = thPracParam.mode == 1 && Playing();
+            values[16] = game ? game->economy.power : 0;
+            values[17] = *overlay.mMuteki | (*overlay.mInfLives << 1) | (*overlay.mInfPower << 2) |
+                (*overlay.mTimeLock << 3) | (*overlay.mAutoBomb << 4) | (*overlay.mEnemyMuteki << 5);
+            values[18] = info.mBombCount;
+            values[19] = info.mMissCount;
+        }
+        return values;
+    }
+
+    int configure(const double* input, unsigned count)
+    {
+        if (!input || !g_gameGuiContext || !((count == 14 && input[13] == 1) ||
+            ((count == 17 || count == 18) && input[13] == 2))) return 0;
+        constexpr double limits[]{1,6,10707,7,1,9,4,96,999999,100,999990,9999999990.,4,2,140,176,40,1};
+        for (unsigned i = 0; i < count; ++i) {
+            if (!std::isfinite(input[i]) || input[i] < (i == 14 ? -140 : 0) || input[i] > limits[i]) return 0;
+            if (i != 14 && i != 15 && std::trunc(input[i]) != input[i]) return 0;
+        }
+        const int stage = int(input[1]), id = int(input[2]);
+        const int phases = id == TH11_ST6_BOSS9 ? 8 :
+            id == TH11_ST7_END_S10 || id == TH11_ST5_MID3 ? 4 :
+            id == 10504 || id == TH11_ST4_RA2 || id == TH11_ST4_RA_BOSS5 ? 2 : 1;
+        if (input[3] >= phases) return 0;
+        int warp = 0, section = 0, category = 0;
+        if (id >= 10000) {
+            const auto& chapters = THGuiPrac::mChapterSetup[stage];
+            if ((id - 10000) / 100 != stage + 1 || !int(id % 100) || id % 100 > chapters[0] + chapters[1]) return 0;
+            warp = 1;
+        } else if (id) {
+            for (unsigned row = 0; row < std::size(th_sections_cba); ++row) {
+                if (row != unsigned(stage) && !(stage == 3 && row >= 7)) continue;
+                for (int group = 0; group < 2; ++group) {
+                    const auto& entries = th_sections_cba[row][group];
+                    for (unsigned n = 0; n < std::size(entries); ++n)
+                        if (entries[n] == id) {
+                            category = row >= 7 ? int(row - 6) : 0;
+                            warp = 2 + group;
+                            section = int(n);
+                        }
+                }
+            }
+            if (!warp) return 0;
+        }
+        if (input[3] && (id == TH11_ST4_RA2 || id == TH11_ST4_RA_BOSS5) && (count < 17 || input[15] < 80)) return 0;
+        auto& ui = THGuiPrac::singleton();
+        *ui.mMode = int(input[0]);
+        *ui.mStage = stage;
+        *ui.mWarp = warp;
+        *ui.mSection = section;
+        *ui.mChapter = warp == 1 ? id % 100 : 1;
+        *ui.mSpellCategory = category;
+        *ui.mPhase = int(input[3]);
+        *ui.mDlg = input[4] != 0;
+        *ui.mLife = int(input[5]);
+        *ui.mLifeFragment = int(input[6]);
+        *ui.mPower = int(input[7]);
+        *ui.mGraze = int(input[8]);
+        *ui.mValue = int(input[10]);
+        *ui.mScore = int64_t(input[11]);
+        *ui.mMarisaBFormation = int(input[12]);
+        if (count >= 17) {
+            *ui.mBossX = float(input[14]);
+            *ui.mBossY = float(input[15]);
+            *ui.mWavePassed = int(input[16]);
+        }
+        return 1;
+    }
+}
+#endif
 }

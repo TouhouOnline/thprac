@@ -2,7 +2,7 @@
 
 #ifdef THPRAC_PORTABLE
 #ifdef _WIN32
-#include <Windows.h>
+#include <windows.h>
 #else
 #include "thprac_gui_input.h"
 #include <SDL3/SDL_timer.h>
@@ -47,6 +47,8 @@
 
 #endif
 namespace THPrac {
+std::string GetTime_HHMMSS(int64_t ns);
+std::string GetTime_YYMMDD_HHMMSS(int64_t ns);
 #ifndef THPRAC_PORTABLE
 void InitHook(int ver,void* refreshRateAddr1 = nullptr, void* refreshRateAddr2 = nullptr);
 
@@ -161,8 +163,6 @@ std::string GetComboStr(std::vector<std::string>& str_lst);
 #pragma endregion
 
 #pragma region TimeCvt
-std::string GetTime_HHMMSS(int64_t ns);
-std::string GetTime_YYMMDD_HHMMSS(int64_t ns);
 #pragma endregion
 
 #pragma region Directory
